@@ -204,6 +204,7 @@ inline constexpr std::uint8_t SNAP_STATUS_ORDER_DROPPED = 0;  // add found its s
 inline constexpr std::uint8_t SNAP_STATUS_PRICE_REJECTED = 1;  // add price off-tick or outside the price window; order not stored
 inline constexpr std::uint8_t SNAP_STATUS_MOLD_GAP_SEEN = 2;  // sticky; a MoldUDP64 sequence gap was observed
 inline constexpr std::uint8_t SNAP_STATUS_UNKNOWN_ORDER_REF = 3;  // last D/U/E/C/X referenced an order not in the book
+inline constexpr std::uint8_t SNAP_STATUS_BOOK_TAINTED = 4;  // sticky; an applied packet failed its FCS
 
 // ---- Order book geometry ----
 

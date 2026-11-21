@@ -33,7 +33,8 @@ order_table:
 
 price_book:
   # slot = (price - base_price) / tick + center, with center = slots / 2.
-  # base_price is set per session (golden: --base-price, RTL: register).
+  # base_price is set per session (golden: --base-price, RTL: the BASE_PRICE
+  # build parameter, so a new session means a new bitstream).
   # A price that is not a multiple of tick away from base_price, or that
   # lands outside [0, slots), is REJECTED (status bit price_rejected) and
   # the order is not stored.

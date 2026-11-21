@@ -22,6 +22,7 @@ module xupv5_top #(
 ) (
     input wire logic sys_clk,
     input wire logic cpu_reset_n,
+    input wire logic core_reset,
 
     input wire logic       phy_rxclk,
     input wire logic [7:0] phy_rxd,
@@ -34,7 +35,8 @@ module xupv5_top #(
     output logic       phy_txer,
     output logic       phy_reset_n,
 
-    output logic [7:0] led
+    output logic [7:0] led,
+    output logic       led_c
 );
 
   logic pll_fb, pll_clk, pll_ref, pll_locked, gtx_clk, ref_clk, rx_clk_ibuf, gmii_rx_clk;
@@ -153,7 +155,7 @@ module xupv5_top #(
   assign phy_txen = txen_q;
   assign phy_txer = txer_q;
 
-  logic mold_gap_seen, cmd_overrun, snap_overflow;
+  logic mold_gap_seen, book_tainted, cmd_overrun, snap_overflow;
 
   orderbook_top #(
       .MAC       (MAC),
@@ -168,7 +170,7 @@ module xupv5_top #(
   ) u_core (
       .gmii_rx_clk,
       .gtx_clk,
-      .rst_async (!phy_ready),
+      .rst_async (!phy_ready || core_reset),
       .gmii_rxd  (rxd_q),
       .gmii_rx_dv(rxdv_q),
       .gmii_rx_er(rxer_q),
@@ -176,6 +178,7 @@ module xupv5_top #(
       .gmii_tx_en,
       .gmii_tx_er,
       .mold_gap_seen,
+      .book_tainted,
       .cmd_overrun,
       .snap_overflow
   );
@@ -201,6 +204,8 @@ module xupv5_top #(
     phy_ready,
     pll_locked
   };
+
+  assign led_c = book_tainted;
 
 endmodule
 

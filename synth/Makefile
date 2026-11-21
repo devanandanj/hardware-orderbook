@@ -6,6 +6,9 @@
 #   make check    convert, then rerun the block tests on the generated Verilog
 #   make bit HOST_MAC=60cf84d09505 LOCATE=7397 BASE=3000000
 #                 board build for a host NIC and symbol; unset ones keep xupv5_top's defaults
+#   make timing PERIOD=7.5
+#                 place and route with the 125 MHz clocks tightened; bit does this, so the
+#                 bitstream itself carries 0.5 ns of slack (PAR stops improving once a constraint is met)
 #
 # Needs sv2v and, for check, iverilog and verilator.
 
@@ -16,6 +19,7 @@ ETH    := $(wildcard $(ROOT)/ethernet/rtl/*.sv)
 BOARD  := $(ROOT)/rtl/xupv5_top.sv
 PART   := xc5vlx110t-ff1136-1
 EFFORT ?= std
+PERIOD ?= 8
 GENERICS := $(strip $(if $(HOST_MAC),HOST_MAC=48'h$(HOST_MAC)) $(if $(LOCATE),LOCATE=$(LOCATE)) $(if $(BASE),BASE_PRICE=$(BASE)))
 INC    := $(ROOT)/rtl/book_pkg.sv $(ROOT)/spec/generated/itch_defs.vh
 
@@ -54,12 +58,15 @@ timing: all
 	cd build/ise && ls $(CURDIR)/build/*.v $(CURDIR)/build/board/*.v | sed 's/^/verilog work /' > top.prj
 	cd build/ise && echo "run -ifn top.prj -ifmt mixed -top xupv5_top -p $(PART) -ofn xupv5_top.ngc -opt_mode speed $(if $(GENERICS),-generics {$(GENERICS)})" > top.xst
 	cd build/ise && xst -ifn top.xst
-	cd build/ise && ngdbuild -uc $(CURDIR)/xupv5.ucf -p $(PART) xupv5_top.ngc
+	sed 's/PERIOD "rx_clk" 8 ns/PERIOD "rx_clk" $(PERIOD) ns/' xupv5.ucf > build/ise/top.ucf
+	printf 'NET "pll_clk" TNM_NET = "pll_clk";\nTIMESPEC "TS_pll_clk" = PERIOD "pll_clk" $(PERIOD) ns HIGH 50%%;\n' >> build/ise/top.ucf
+	cd build/ise && ngdbuild -uc top.ucf -p $(PART) xupv5_top.ngc
 	cd build/ise && map -w -p $(PART) -pr b -ol $(EFFORT) -o map.ncd xupv5_top.ngd
 	cd build/ise && par -w -ol $(EFFORT) map.ncd par.ncd
 	cd build/ise && trce -v 10 -u 10 par.ncd map.pcf -o timing.twr
 
 bit: EFFORT = high
+bit: PERIOD = 7.5
 bit: timing
 	cd build/ise && bitgen -w par.ncd xupv5_top.bit
 

@@ -34,8 +34,10 @@ module ingress (
     output logic      [63:0] cmd_mold_seq,
     output logic      [31:0] cmd_msg_index,
     output logic      [31:0] cmd_t_arrive,
+    output logic             cmd_tainted,
 
     output logic mold_gap_seen,
+    output logic book_tainted,
     output logic cmd_overrun
 );
 
@@ -207,10 +209,13 @@ module ingress (
       have_expected <= 1'b0;
       msg_cnt       <= '0;
       mold_gap_seen <= 1'b0;
+      book_tainted  <= 1'b0;
     end else if (m_eof) begin
-      if (!in_hdr && pkt_commit && !m_bad) begin
+      // A bad frame is already applied, so it advances too: a resend must not apply twice.
+      if (!in_hdr && pkt_commit) begin
         expected      <= pkt_next;
         have_expected <= 1'b1;
+        if (m_bad) book_tainted <= 1'b1;
       end
       hdr_cnt    <= '0;
       phase      <= P_LEN_HI;
@@ -302,6 +307,7 @@ module ingress (
           cmd_mold_seq  <= seq;
           cmd_msg_index <= msg_cnt;
           cmd_t_arrive  <= cycle;
+          cmd_tainted   <= book_tainted;
         end
       end
     end

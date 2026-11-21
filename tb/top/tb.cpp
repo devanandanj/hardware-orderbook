@@ -144,7 +144,8 @@ static void Reference(const Bytes& p, bool bad) {
 		covUnknown += o.status >> SNAP_STATUS_UNKNOWN_ORDER_REF & 1;
 		std::array<uint8_t, SNAP_PACKET_LEN> pkt;
 		EncodeSnapshotPacket(pkt.data(), gold,
-		                     o.status | (sequencer.gap_seen() ? 1u << SNAP_STATUS_MOLD_GAP_SEEN : 0u),
+		                     o.status | (sequencer.gap_seen() ? 1u << SNAP_STATUS_MOLD_GAP_SEEN : 0u) |
+		                         (sequencer.tainted() ? 1u << SNAP_STATUS_BOOK_TAINTED : 0u),
 		                     snapSeq++, seq, index);
 		want.push_back(pkt);
 	}

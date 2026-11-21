@@ -76,6 +76,11 @@ def check(pkts: list[bytes], golden: bytes | None) -> int:
     status = Counter(name for f in good for name, bit in d.SNAP_STATUS_BITS.items() if f["status"] >> bit & 1)
     if status:
         print("status bits set: " + ", ".join(f"{n} {c}" for n, c in sorted(status.items())))
+    tainted = [f["snap_seq"] for f in good if f["status"] >> d.SNAP_STATUS_BITS["book_tainted"] & 1]
+    if tainted:
+        print(f"book tainted from snap_seq {tainted[0]}: a frame failed its FCS after being applied; "
+              "press SW14 to reset the core")
+        errors += 1
 
     lat = Counter((f["t_commit"] - f["t_arrive"]) & 0xFFFFFFFF for f in good)
     if lat:

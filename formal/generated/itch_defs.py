@@ -158,6 +158,7 @@ SNAP_STATUS_BITS = {
     'price_rejected': 1,  # add price off-tick or outside the price window; order not stored
     'mold_gap_seen': 2,  # sticky; a MoldUDP64 sequence gap was observed
     'unknown_order_ref': 3,  # last D/U/E/C/X referenced an order not in the book
+    'book_tainted': 4,  # sticky; an applied packet failed its FCS
 }
 
 # Header fields the RTL-vs-model scoreboard must mask before

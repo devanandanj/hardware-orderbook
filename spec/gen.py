@@ -135,6 +135,8 @@ def validate_book(book: dict) -> None:
         raise ValueError("book: need ways >= 1 and cam_depth >= 0")
     if prices["tick"] < 1 or not 1 <= prices["slot_width"] <= 20:
         raise ValueError("book: need tick >= 1 and slot_width 1..20")
+    if prices["slot_width"] % 2:
+        raise ValueError("book: slot_width must be even; price_book splits a slot into equal row and column halves")
 
     # The table stores the slot, so the two widths must agree -- a mismatch
     # here is a truncated slot in the RTL and a silent wrong-level bug.

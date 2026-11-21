@@ -227,6 +227,7 @@
 `define SNAP_STATUS_PRICE_REJECTED 1  // add price off-tick or outside the price window; order not stored
 `define SNAP_STATUS_MOLD_GAP_SEEN 2  // sticky; a MoldUDP64 sequence gap was observed
 `define SNAP_STATUS_UNKNOWN_ORDER_REF 3  // last D/U/E/C/X referenced an order not in the book
+`define SNAP_STATUS_BOOK_TAINTED 4  // sticky; an applied packet failed its FCS
 
 // ---- Order book geometry ----
 `define BOOK_HASH_W 10

@@ -36,3 +36,8 @@ gap_detection:
   # A sequence number lower than expected means a duplicate or a
   # retransmission; it is ignored rather than treated as a gap.
   ignore_retransmissions: true
+  # A packet whose frame fails its FCS has already been applied: the RTL
+  # forwards cut-through and cannot take messages back. It still advances
+  # the expected sequence, so a resend is a retransmission and is not
+  # applied twice, and it sets book_tainted in every later snapshot.
+  bad_fcs_advances: true

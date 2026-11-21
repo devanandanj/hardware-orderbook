@@ -2,6 +2,8 @@ CONFIG PART = XC5VLX110T-FF1136-1;
 
 NET "sys_clk"     LOC = "AH15" | IOSTANDARD = LVCMOS33;
 NET "cpu_reset_n" LOC = "E9"   | IOSTANDARD = LVCMOS33 | TIG;
+# SW14, centre button: resets the core only, so the PHY keeps its link
+NET "core_reset"  LOC = "AJ6"  | IOSTANDARD = LVCMOS33 | TIG;
 
 NET "phy_rxclk"   LOC = "H17"  | IOSTANDARD = LVCMOS25;
 NET "phy_rxd<0>"  LOC = "A33"  | IOSTANDARD = LVCMOS25;
@@ -37,6 +39,8 @@ NET "led<5>" LOC = "AD25" | IOSTANDARD = LVCMOS18;
 NET "led<6>" LOC = "AD24" | IOSTANDARD = LVCMOS18;
 NET "led<7>" LOC = "AE24" | IOSTANDARD = LVCMOS18;
 NET "led<*>" SLEW = SLOW | TIG;
+# DS24, centre LED: book_tainted
+NET "led_c"  LOC = "E8"   | IOSTANDARD = LVCMOS33 | SLEW = SLOW | TIG;
 
 NET "sys_clk" TNM_NET = "sys_clk";
 TIMESPEC "TS_sys_clk" = PERIOD "sys_clk" 10 ns HIGH 50%;

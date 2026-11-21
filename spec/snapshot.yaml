@@ -53,6 +53,7 @@ status_bits:
   - { name: price_rejected,    bit: 1, comment: add price off-tick or outside the price window; order not stored }
   - { name: mold_gap_seen,     bit: 2, comment: sticky; a MoldUDP64 sequence gap was observed }
   - { name: unknown_order_ref, bit: 3, comment: last D/U/E/C/X referenced an order not in the book }
+  - { name: book_tainted,      bit: 4, comment: sticky; an applied packet failed its FCS, so the book may hold corrupted messages }
 
 # Fields excluded from the RTL-vs-model byte diff. The cycle counters are
 # hardware-only timing data with no software equivalent; the scoreboard

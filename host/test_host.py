@@ -22,8 +22,8 @@ def mold(seq: int, msgs: list[bytes]) -> bytes:
         struct.pack(">H", len(m)) + m for m in msgs)
 
 
-def snap(seq: int, t_arrive: int = 0, t_commit: int = 0, bid: int = 3000000) -> bytes:
-    return struct.pack(d.SNAP_PACKET_FMT, d.SNAP_MAGIC, d.SNAP_VERSION, 0, seq, seq + 1, seq,
+def snap(seq: int, t_arrive: int = 0, t_commit: int = 0, bid: int = 3000000, status: int = 0) -> bytes:
+    return struct.pack(d.SNAP_PACKET_FMT, d.SNAP_MAGIC, d.SNAP_VERSION, status, seq, seq + 1, seq,
                        t_arrive, t_commit, bid, 100, bid + 100, 200, 1, 2)
 
 
@@ -69,6 +69,12 @@ def test_recv(tmp: Path) -> None:
     assert "1 missing in sequence" in out, out
     assert "first mismatch at snap_seq 21" in out and "bid_price: board 2999900, golden 3000000" in out, out
     assert "length 5" in out and "1 mismatched" in out, out
+
+    taint = 1 << d.SNAP_STATUS_BITS["book_tainted"]
+    tainted = [snap(i, status=taint if i >= 30 else 0) for i in range(50)]
+    golden.write_bytes(b"".join(tainted))
+    rc, out = run_recv(tainted, golden)
+    assert rc == 1 and "book tainted from snap_seq 30" in out and "0 mismatched" in out, out
 
 
 def main() -> int:

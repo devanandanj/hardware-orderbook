@@ -114,6 +114,7 @@ def test_book_geometry() -> None:
     assert d.BOOK_SETS == 1 << d.BOOK_HASH_W
     assert d.BOOK_SLOTS == 1 << d.BOOK_SLOT_W
     assert d.BOOK_SLOT_CENTER == d.BOOK_SLOTS // 2
+    assert d.BOOK_SLOT_W % 2 == 0, "price_book splits a slot into equal row and column halves"
     # An order count that cannot exceed what the table can hold never wraps.
     capacity = d.BOOK_SETS * d.BOOK_WAYS + d.BOOK_CAM_DEPTH
     assert capacity < 1 << d.BOOK_LEVEL_ORDERS_W, (

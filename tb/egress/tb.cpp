@@ -137,6 +137,7 @@ static void Noise() {
 	dut->cmd_mold_seq = rng();
 	dut->cmd_msg_index = rng();
 	dut->cmd_t_arrive = rng();
+	dut->cmd_tainted = rng() & 1;
 	dut->order_dropped = rng() & 1;
 	dut->price_rejected = rng() & 1;
 	dut->unknown_order_ref = rng() & 1;
@@ -162,6 +163,7 @@ static uint32_t RandSlot() {
 
 static uint64_t accMold;
 static uint32_t accIndex, accArrive;
+static bool accTainted;
 
 static void Side(PriceBook& pb, uint8_t& valid, uint16_t& slot, uint32_t& shares, uint16_t& orders) {
 	valid = rng() % 5 != 0;
@@ -186,6 +188,7 @@ static void RxEdge(bool traffic) {
 			dut->cmd_mold_seq = accMold = rng();
 			dut->cmd_msg_index = accIndex = rng();
 			dut->cmd_t_arrive = accArrive = rng();
+			dut->cmd_tainted = accTainted = rng() & 1;
 			drv.busy = drv.tight ? rng() % 6 : 7 + rng() % 12;
 		} else if (drv.phase == 1 && drv.busy-- == 0) {
 			drv.phase = 0;
@@ -199,6 +202,7 @@ static void RxEdge(bool traffic) {
 			if (rng() % 3 == 0) status |= 1 << SNAP_STATUS_PRICE_REJECTED;
 			if (rng() % 3 == 0) status |= 1 << SNAP_STATUS_MOLD_GAP_SEEN;
 			if (rng() % 3 == 0) status |= 1 << SNAP_STATUS_UNKNOWN_ORDER_REF;
+			if (accTainted) status |= 1 << SNAP_STATUS_BOOK_TAINTED;
 			dut->order_dropped = status >> SNAP_STATUS_ORDER_DROPPED & 1;
 			dut->price_rejected = status >> SNAP_STATUS_PRICE_REJECTED & 1;
 			dut->mold_gap_seen = status >> SNAP_STATUS_MOLD_GAP_SEEN & 1;

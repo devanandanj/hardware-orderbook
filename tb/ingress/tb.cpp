@@ -20,6 +20,7 @@ static uint64_t cycle;
 static bool     haveExpected;
 static uint64_t expected;
 static bool     gapSeen;
+static bool     tainted;
 static uint32_t msgCount;
 
 struct Due {
@@ -27,6 +28,7 @@ struct Due {
 	uint64_t seq;
 	uint32_t index;
 	uint32_t arrive;
+	bool     tainted;
 };
 static std::optional<Due> due;
 static bool held;
@@ -75,12 +77,14 @@ static void Clock() {
 		if (dut->cmd_mold_seq != due->seq) Fail("cmd_mold_seq");
 		if (dut->cmd_msg_index != due->index) Fail("cmd_msg_index");
 		if (dut->cmd_t_arrive != due->arrive) Fail("cmd_t_arrive");
+		if (dut->cmd_tainted != due->tainted) Fail("cmd_tainted");
 		due.reset();
 		held = true;
 	} else if (dut->cmd_valid != held) {
 		Fail(held ? "command dropped before accept" : "command out of nowhere");
 	}
 	if (dut->mold_gap_seen != gapSeen) Fail("mold_gap_seen");
+	if (dut->book_tainted != tainted) Fail("book_tainted");
 }
 
 static uint32_t busy;
@@ -160,7 +164,7 @@ static void Feed(const Frame& f, uint32_t gapPct) {
 			while (rng() % 100 < gapPct) Cycle(0, false, false, false);
 			if (take) {
 				if (held && readyLow) covOverrun++;
-				else { due = Due{*cmd, seq, index, (uint32_t)cycle}; covTaken++; }
+				else { due = Due{*cmd, seq, index, (uint32_t)cycle, tainted}; covTaken++; }
 			}
 			Cycle(p[i++], true, false, false);
 		}
@@ -169,7 +173,11 @@ static void Feed(const Frame& f, uint32_t gapPct) {
 
 	for (int k = rng() % 3; k > 0; k--) Cycle(0, false, false, false);
 	if (f.bad) covBad++;
-	if (n >= 20 && commit && !f.bad) { expected = next; haveExpected = true; }
+	if (n >= 20 && commit) {
+		expected = next;
+		haveExpected = true;
+		tainted |= f.bad;
+	}
 	// eth_stack can flag a byte valid with m_eof when the UDP length ran
 	// into the FCS; the frame is bad then, and the byte is not payload.
 	Cycle((uint8_t)rng(), f.bad && rng() % 2, true, f.bad);
@@ -183,7 +191,7 @@ static void Reset() {
 		dut->eval(); dut->clk = 1; dut->eval(); dut->clk = 0; dut->eval(); cycle++;
 	}
 	dut->rst = 0;
-	haveExpected = gapSeen = held = false;
+	haveExpected = gapSeen = tainted = held = false;
 	due.reset();
 	expected = 0;
 	msgCount = 0;
@@ -304,10 +312,14 @@ static void TestSequence() {
 	Feed(Simple(20, 0xFFFF, false), 0);
 	Feed(Simple(11, 1, false), 0);
 	Feed(Simple(12, 0, false), 0);
+	if (tainted || dut->book_tainted) Fail("tainted too early");
 	Feed(Simple(12, 3, true), 0);
-	if (gapSeen || dut->mold_gap_seen) Fail("gap flagged too early");
+	if (!tainted) Fail("bad frame did not taint the book");
+	Feed(Simple(12, 3, false), 0);
 	Feed(Simple(15, 1, false), 0);
-	if (!gapSeen) Fail("bad frame did not lead to a gap");
+	if (gapSeen || dut->mold_gap_seen) Fail("bad frame or its resend led to a gap");
+	Feed(Simple(17, 1, false), 0);
+	if (!gapSeen) Fail("gap not flagged");
 	for (int k = 0; k < 8; k++) {
 		Frame f = Simple(16 + k, 1, true);
 		f.payload.pop_back();

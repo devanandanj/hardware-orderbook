@@ -27,8 +27,15 @@ replays through the whole design in simulation with every snapshot matching
 golden byte for byte.
 
 - Book update in 10 to 19 cycles at 125 MHz (80 to 152 ns); arrival to commit
-  is at most 20 cycles.
-- 5,110 LUTs (7%), 5,317 registers, 69 of 148 block RAMs, 4 DSPs.
+  is at most 20 cycles. Both are measured inside the FPGA: `t_arrive` is the
+  cycle ingress takes the last byte of the ITCH message, `t_commit` the cycle
+  the book finishes it. The PHY, MAC and snapshot egress are not included.
+- The book cannot fall behind a line-rate feed. Its slowest command (`U`, 19
+  cycles) finishes before the shortest book message (`D`, 21 cycles with its
+  length prefix) has finished arriving, and ingress holds one command while
+  the next arrives, so `cmd_overrun` cannot fire. `formal/` proves each type's
+  bound.
+- 5,113 LUTs (7%), 5,321 registers, 68 of 148 block RAMs, 4 DSPs.
 - 1024 x 3-way order table plus a 16-entry CAM; 16,384 price levels per side.
 
 | Block | State |
@@ -38,11 +45,11 @@ golden byte for byte.
 | `rtl/order_table.sv` | Done, tested against golden in `tb/order_table/` |
 | `rtl/price_slot.sv`, `rtl/price_book.sv` | Done, tested against golden in `tb/price_slot/` and `tb/price_book/` |
 | `rtl/book.sv` (book FSM) | Done, tested against golden in `tb/book/`; control properties proved in `formal/` |
-| `rtl/ingress.sv` (Mold/ITCH ingress) | Done, tested against golden's parser and the spec's sequence rules in `tb/ingress/` |
+| `rtl/ingress.sv` (Mold/ITCH ingress) | Done, tested against golden's parser and the spec's sequence rules in `tb/ingress/`. Messages are issued cut-through, before the frame's FCS is known, so a bad frame cannot be undone: it still advances the sequence (a resend is not applied twice) and sets the sticky `book_tainted` status bit and the centre LED |
 | `rtl/egress.sv`, `rtl/async_fifo.sv` (snapshot egress) | Done, tested against golden's snapshot encoder in `tb/egress/` across unrelated clock ratios and a full FIFO |
 | `rtl/orderbook_top.sv` (full system) | Done, `eth_stack` to ingress to book to egress; tested end to end in `tb/top/` against golden, GMII frames in and out |
-| `rtl/xupv5_top.sv`, `synth/xupv5.ucf` (board) | Builds in ISE, never run on the board: PLL, PHY reset, GMII I/O registers, status LEDs. Pins from the ML505/XUPV5 schematic |
-| Synthesis | ISE 14.7 meets every constraint at 125 MHz, GMII TX outputs included, and still meets them with the clocks tightened to 7.5 ns (133 MHz), so there is at least 0.5 ns of margin; 5,110 LUTs, 5,317 registers, 69 block RAMs, 4 DSPs. Generated Verilog tested in simulation; `make -C synth timing` runs ISE through place and route and timing at standard effort; `make -C synth bit` reruns it at high effort and writes the bitstream |
+| `rtl/xupv5_top.sv`, `synth/xupv5.ucf` (board) | Builds in ISE, never run on the board: PLL, PHY reset, GMII I/O registers, status LEDs, a core-only reset on SW14. Pins and bank voltages from the ML505 user guide (UG347) |
+| Synthesis | ISE 14.7 meets every constraint at 125 MHz, GMII TX outputs included. `make -C synth bit` places and routes at high effort with the receive clock tightened to 7.5 ns and writes the bitstream from that run, so the bitstream itself has 0.537 ns of slack (worst path 7.463 ns); the transmit clock's worst path is 7.272 ns. ISE stops improving a placement once its constraint is met, so building against 8 ns would leave about 35 ps. 5,113 LUTs, 5,321 registers, 68 block RAMs, 4 DSPs. Generated Verilog tested in simulation; `make -C synth timing` runs place and route at standard effort against 8 ns |
 | `formal/` | Proves the book FSM's control properties at a small geometry |
 | `tb/uvm/` | UVM testbench for `rtl/book.sv` on Vivado xsim, golden model via DPI-C; local only, not in CI |
 
@@ -82,6 +89,12 @@ datagram. `host/recv.py` collects the snapshots, checks magic, version and
 `--golden` diffs every snapshot against the golden model's, timestamps masked.
 Standard library only; `python3 host/test_host.py` checks both over loopback.
 
+Set the PHY for GMII before powering up: J22 and J23 over pins 1-2, no
+jumper on J24 (UG347, Table 1-15). The whole core runs on the PHY's receive
+clock, so the link must come up at 1000 Mb/s; at 100 Mb/s that clock is
+25 MHz and GMII carries nothing. LED 2 (`rx_beat`) blinks at about 1.9 Hz on
+a gigabit link and about 0.4 Hz at 100 Mb/s.
+
 The board answers no ARP and sends to a fixed MAC, so build it for the host's
 NIC and the symbol, and give the host a static neighbour entry once:
 
@@ -89,9 +102,13 @@ NIC and the symbol, and give the host a static neighbour entry once:
 make -C synth bit HOST_MAC=60cf84d09505 LOCATE=7397 BASE=3000000
 sudo ip addr add 192.168.10.1/24 dev eth0
 sudo ip neigh add 192.168.10.2 lladdr 02:00:00:00:00:01 dev eth0
+sudo ethtool -s eth0 advertise 0x020    # 1000BASE-T full duplex only
 ```
 
-Press CPU_RESET before each run so `snap_seq` starts at 0, then:
+Press SW14, the centre button, before each run. It resets the core only, so
+`snap_seq` starts at 0 and the centre LED clears while the PHY keeps its link.
+CPU_RESET also resets the PLL and the PHY and costs a link renegotiation.
+Then:
 
 ```bash
 python3 host/recv.py --golden SPY.snapshot.bin    # first, in its own terminal

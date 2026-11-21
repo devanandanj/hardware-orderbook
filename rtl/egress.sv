@@ -21,6 +21,7 @@ module egress (
     input wire logic [63:0] cmd_mold_seq,
     input wire logic [31:0] cmd_msg_index,
     input wire logic [31:0] cmd_t_arrive,
+    input wire logic        cmd_tainted,
 
     input wire logic done,
     input wire logic order_dropped,
@@ -66,12 +67,14 @@ module egress (
 
   logic [63:0] a_mold_seq;
   logic [31:0] a_msg_index, a_t_arrive;
+  logic a_tainted;
 
   always_ff @(posedge clk) begin
     if (cmd_accept) begin
       a_mold_seq  <= cmd_mold_seq;
       a_msg_index <= cmd_msg_index;
       a_t_arrive  <= cmd_t_arrive;
+      a_tainted   <= cmd_tainted;
     end
   end
 
@@ -83,6 +86,7 @@ module egress (
     status[`SNAP_STATUS_PRICE_REJECTED] = price_rejected;
     status[`SNAP_STATUS_MOLD_GAP_SEEN] = mold_gap_seen;
     status[`SNAP_STATUS_UNKNOWN_ORDER_REF] = unknown_order_ref;
+    status[`SNAP_STATUS_BOOK_TAINTED] = a_tainted;
   end
 
   logic w_room, writing;

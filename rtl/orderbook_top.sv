@@ -34,6 +34,7 @@ module orderbook_top #(
     output logic       gmii_tx_er,
 
     output logic mold_gap_seen,
+    output logic book_tainted,
     output logic cmd_overrun,
     output logic snap_overflow
 );
@@ -98,6 +99,7 @@ module orderbook_top #(
   logic [7:0] cmd_type;
   logic [63:0] cmd_orn, cmd_new_orn, cmd_mold_seq;
   logic [31:0] cmd_shares, cmd_price, cmd_msg_index, cmd_t_arrive;
+  logic cmd_tainted;
 
   ingress u_ingress (
       .clk          (gmii_rx_clk),
@@ -120,7 +122,9 @@ module orderbook_top #(
       .cmd_mold_seq,
       .cmd_msg_index,
       .cmd_t_arrive,
+      .cmd_tainted,
       .mold_gap_seen,
+      .book_tainted,
       .cmd_overrun
   );
 
@@ -165,6 +169,7 @@ module orderbook_top #(
       .cmd_mold_seq,
       .cmd_msg_index,
       .cmd_t_arrive,
+      .cmd_tainted,
       .done,
       .order_dropped,
       .price_rejected,

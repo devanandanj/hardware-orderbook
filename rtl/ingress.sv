@@ -211,11 +211,16 @@ module ingress (
       mold_gap_seen <= 1'b0;
       book_tainted  <= 1'b0;
     end else if (m_eof) begin
-      // A bad frame is already applied, so it advances too: a resend must not apply twice.
       if (!in_hdr && pkt_commit) begin
-        expected      <= pkt_next;
-        have_expected <= 1'b1;
-        if (m_bad) book_tainted <= 1'b1;
+        if (!m_bad) begin
+          expected      <= pkt_next;
+          have_expected <= 1'b1;
+        end else begin
+          book_tainted <= 1'b1;
+          // Already applied, so a resend must not apply twice; but its own seq or count may be the
+          // corrupted field, so advance only from the expected seq, by the messages actually parsed.
+          if (have_expected && seq == expected) expected <= pkt_next - {48'd0, msgs_left};
+        end
       end
       hdr_cnt    <= '0;
       phase      <= P_LEN_HI;

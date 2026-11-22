@@ -59,7 +59,7 @@ timing: all
 	cd build/ise && echo "run -ifn top.prj -ifmt mixed -top xupv5_top -p $(PART) -ofn xupv5_top.ngc -opt_mode speed $(if $(GENERICS),-generics {$(GENERICS)})" > top.xst
 	cd build/ise && xst -ifn top.xst
 	sed 's/PERIOD "rx_clk" 8 ns/PERIOD "rx_clk" $(PERIOD) ns/' xupv5.ucf > build/ise/top.ucf
-	printf 'NET "pll_clk" TNM_NET = "pll_clk";\nTIMESPEC "TS_pll_clk" = PERIOD "pll_clk" $(PERIOD) ns HIGH 50%%;\n' >> build/ise/top.ucf
+	printf 'TIMESPEC "TS_gtx_clk" = PERIOD "gtx_clk" $(PERIOD) ns HIGH 50%% PRIORITY 0;\n' >> build/ise/top.ucf
 	cd build/ise && ngdbuild -uc top.ucf -p $(PART) xupv5_top.ngc
 	cd build/ise && map -w -p $(PART) -pr b -ol $(EFFORT) -o map.ncd xupv5_top.ngd
 	cd build/ise && par -w -ol $(EFFORT) map.ncd par.ncd

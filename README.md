@@ -30,12 +30,15 @@ golden byte for byte.
   is at most 20 cycles. Both are measured inside the FPGA: `t_arrive` is the
   cycle ingress takes the last byte of the ITCH message, `t_commit` the cycle
   the book finishes it. The PHY, MAC and snapshot egress are not included.
-- The book cannot fall behind a line-rate feed. Its slowest command (`U`, 19
-  cycles) finishes before the shortest book message (`D`, 21 cycles with its
-  length prefix) has finished arriving, and ingress holds one command while
-  the next arrives, so `cmd_overrun` cannot fire. `formal/` proves each type's
-  bound.
-- 5,113 LUTs (7%), 5,321 registers, 68 of 148 block RAMs, 4 DSPs.
+- The book keeps up with a line-rate feed in simulation. Its slowest command
+  (`U`, 19 cycles) finishes before the shortest book message (`D`, 21 cycles
+  with its length prefix) has finished arriving, and ingress holds one command
+  while the next arrives, so `cmd_overrun` never fires. The 19 is measured
+  (`tb/book`, UVM, the SPY day). `formal/` proves a looser bound: every command
+  finishes within the time its own message takes to arrive, and within 25
+  cycles. Proving 19 needs an invariant that no level's order count is near
+  wrapping, which k-induction cannot get from the memories cheaply.
+- 5,267 LUTs (8%), 5,321 registers, 69 of 148 block RAMs, 4 DSPs.
 - 1024 x 3-way order table plus a 16-entry CAM; 16,384 price levels per side.
 
 | Block | State |
@@ -49,7 +52,7 @@ golden byte for byte.
 | `rtl/egress.sv`, `rtl/async_fifo.sv` (snapshot egress) | Done, tested against golden's snapshot encoder in `tb/egress/` across unrelated clock ratios and a full FIFO |
 | `rtl/orderbook_top.sv` (full system) | Done, `eth_stack` to ingress to book to egress; tested end to end in `tb/top/` against golden, GMII frames in and out |
 | `rtl/xupv5_top.sv`, `synth/xupv5.ucf` (board) | Builds in ISE, never run on the board: PLL, PHY reset, GMII I/O registers, status LEDs, a core-only reset on SW14. Pins and bank voltages from the ML505 user guide (UG347) |
-| Synthesis | ISE 14.7 meets every constraint at 125 MHz, GMII TX outputs included. `make -C synth bit` places and routes at high effort with the receive clock tightened to 7.5 ns and writes the bitstream from that run, so the bitstream itself has 0.537 ns of slack (worst path 7.463 ns); the transmit clock's worst path is 7.272 ns. ISE stops improving a placement once its constraint is met, so building against 8 ns would leave about 35 ps. 5,113 LUTs, 5,321 registers, 68 block RAMs, 4 DSPs. Generated Verilog tested in simulation; `make -C synth timing` runs place and route at standard effort against 8 ns |
+| Synthesis | ISE 14.7 meets every constraint at 125 MHz, GMII TX outputs included. `make -C synth bit` places and routes at high effort with both 125 MHz clocks tightened to 7.5 ns and writes the bitstream from that run, so the bitstream itself has at least 0.5 ns of slack: worst paths 7.459 ns receive, 7.221 ns transmit. ISE stops improving a placement once its constraint is met, so building against 8 ns would leave about 35 ps. 5,267 LUTs, 5,321 registers, 69 block RAMs, 4 DSPs. Generated Verilog tested in simulation; `make -C synth timing` runs place and route at standard effort against 8 ns |
 | `formal/` | Proves the book FSM's control properties at a small geometry |
 | `tb/uvm/` | UVM testbench for `rtl/book.sv` on Vivado xsim, golden model via DPI-C; local only, not in CI |
 

@@ -78,8 +78,8 @@ def check(pkts: list[bytes], golden: bytes | None) -> int:
         print("status bits set: " + ", ".join(f"{n} {c}" for n, c in sorted(status.items())))
     tainted = [f["snap_seq"] for f in good if f["status"] >> d.SNAP_STATUS_BITS["book_tainted"] & 1]
     if tainted:
-        print(f"book tainted from snap_seq {tainted[0]}: a frame failed its FCS after being applied; "
-              "press SW14 to reset the core")
+        print(f"book tainted from snap_seq {tainted[0]}: a frame that failed its FCS was applied, and its own "
+              "snapshots, just before this one, are not flagged; press SW14 to reset the core")
         errors += 1
 
     lat = Counter((f["t_commit"] - f["t_arrive"]) & 0xFFFFFFFF for f in good)
@@ -113,8 +113,11 @@ def diff(good: list[dict], golden: bytes) -> int:
                 for i in bad:
                     print(f"  {FIELDS[i]}: board {got[i]}, golden {want[seq][i]}")
             mismatches += 1
-    seen = {f["snap_seq"] for f in good}
-    print(f"golden: {len(want)} snapshots, {len(seen & set(range(len(want))))} compared, {mismatches} mismatched")
+    compared = len({f["snap_seq"] for f in good} & set(range(len(want))))
+    print(f"golden: {len(want)} snapshots, {compared} compared, {mismatches} mismatched")
+    if compared < len(want):
+        print(f"{len(want) - compared} golden snapshots never arrived")
+        mismatches += 1
     return mismatches
 
 

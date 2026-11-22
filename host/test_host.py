@@ -62,6 +62,9 @@ def test_recv(tmp: Path) -> None:
     assert rc == 0 and "PASS" in out and "50 compared, 0 mismatched" in out, out
     assert "latency max 19 cycles = 152 ns" in out, out
 
+    rc, out = run_recv(board[:40], golden)
+    assert rc == 1 and "0 mismatched" in out and "10 golden snapshots never arrived" in out, out
+
     bad = board[:10] + board[11:]
     bad[20] = snap(21, 0, 0, bid=2999900)
     rc, out = run_recv(bad + [b"short"], golden)

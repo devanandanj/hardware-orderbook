@@ -116,11 +116,12 @@ static void Feed(const Frame& f, uint32_t gapPct) {
 	const Bytes& p = f.payload;
 	size_t n = p.size(), i = 0;
 	bool commit = false;
-	uint64_t next = 0;
+	uint64_t next = 0, fseq = 0;
+	const uint32_t parsed0 = msgCount;
 
 	for (; i < n && i < 19; i++) byte(i);
 	if (n >= 20) {
-		const uint64_t seq = Be(&p[10], 8);
+		const uint64_t seq = fseq = Be(&p[10], 8);
 		const uint16_t count = (uint16_t)Be(&p[18], 2);
 		const bool eos = count == 0xFFFF;
 		const bool retrans = haveExpected && seq < expected;
@@ -173,10 +174,12 @@ static void Feed(const Frame& f, uint32_t gapPct) {
 
 	for (int k = rng() % 3; k > 0; k--) Cycle(0, false, false, false);
 	if (f.bad) covBad++;
-	if (n >= 20 && commit) {
+	if (n >= 20 && commit && !f.bad) {
 		expected = next;
 		haveExpected = true;
-		tainted |= f.bad;
+	} else if (n >= 20 && commit) {
+		tainted = true;
+		if (haveExpected && fseq == expected) expected = fseq + (msgCount - parsed0);
 	}
 	// eth_stack can flag a byte valid with m_eof when the UDP length ran
 	// into the FCS; the frame is bad then, and the byte is not payload.
@@ -320,6 +323,14 @@ static void TestSequence() {
 	if (gapSeen || dut->mold_gap_seen) Fail("bad frame or its resend led to a gap");
 	Feed(Simple(17, 1, false), 0);
 	if (!gapSeen) Fail("gap not flagged");
+	Feed(Simple(1u << 30, 1, true), 0);
+	Feed(Simple(18, 1, false), 0);
+	if (expected != 19) Fail("a bad frame's corrupted seq moved expected");
+	Frame big = Simple(19, 1, true);
+	big.payload[18] = 0x01;
+	Feed(big, 0);
+	if (expected != 20) Fail("a bad frame's corrupted count moved expected");
+	Feed(Simple(20, 1, false), 0);
 	for (int k = 0; k < 8; k++) {
 		Frame f = Simple(16 + k, 1, true);
 		f.payload.pop_back();

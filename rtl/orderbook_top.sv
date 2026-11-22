@@ -71,11 +71,11 @@ module orderbook_top #(
     m_bad_q   <= m_bad;
   end
 
-  // shortcut: eth_stack has one reset for both clocks, so its transmit side sees rst; split it in the ethernet repo before hardware.
   eth_stack u_eth (
       .gmii_rx_clk,
       .gtx_clk,
-      .reset    (rst),
+      .rx_reset (rst),
+      .tx_reset (tx_rst),
       .cfg_mac  (MAC),
       .cfg_ip   (IP),
       .cfg_port (PORT),

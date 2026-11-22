@@ -72,6 +72,10 @@ def check(pkts: list[bytes], golden: bytes | None) -> int:
                 lost += step - 1
     first = good[0]["snap_seq"] if good else None
     print(f"received {len(pkts)} packets, {len(good)} valid, first snap_seq {first}, {lost} missing in sequence")
+    if lost:
+        print("snapshots missing: the board drops them when its output FIFO is full (LED7), the host when its "
+              "socket buffer is full")
+        errors += 1
 
     status = Counter(name for f in good for name, bit in d.SNAP_STATUS_BITS.items() if f["status"] >> bit & 1)
     if status:

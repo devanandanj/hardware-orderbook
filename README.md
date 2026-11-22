@@ -38,7 +38,7 @@ golden byte for byte.
   finishes within the time its own message takes to arrive, and within 25
   cycles. Proving 19 needs an invariant that no level's order count is near
   wrapping, which k-induction cannot get from the memories cheaply.
-- 5,267 LUTs (8%), 5,321 registers, 69 of 148 block RAMs, 4 DSPs.
+- 5,262 LUTs (7%), 5,321 registers, 68 of 148 block RAMs, 4 DSPs.
 - 1024 x 3-way order table plus a 16-entry CAM; 16,384 price levels per side.
 
 | Block | State |
@@ -52,7 +52,7 @@ golden byte for byte.
 | `rtl/egress.sv`, `rtl/async_fifo.sv` (snapshot egress) | Done, tested against golden's snapshot encoder in `tb/egress/` across unrelated clock ratios and a full FIFO |
 | `rtl/orderbook_top.sv` (full system) | Done, `eth_stack` to ingress to book to egress; tested end to end in `tb/top/` against golden, GMII frames in and out |
 | `rtl/xupv5_top.sv`, `synth/xupv5.ucf` (board) | Builds in ISE, never run on the board: PLL, PHY reset, GMII I/O registers, status LEDs, a core-only reset on SW14. Pins and bank voltages from the ML505 user guide (UG347) |
-| Synthesis | ISE 14.7 meets every constraint at 125 MHz, GMII TX outputs included. `make -C synth bit` places and routes at high effort with both 125 MHz clocks tightened to 7.5 ns and writes the bitstream from that run, so the bitstream itself has at least 0.5 ns of slack: worst paths 7.459 ns receive, 7.221 ns transmit. ISE stops improving a placement once its constraint is met, so building against 8 ns would leave about 35 ps. 5,267 LUTs, 5,321 registers, 69 block RAMs, 4 DSPs. Generated Verilog tested in simulation; `make -C synth timing` runs place and route at standard effort against 8 ns |
+| Synthesis | ISE 14.7 meets every constraint at 125 MHz, GMII TX outputs included. `make -C synth bit` places and routes at high effort with both 125 MHz clocks tightened to 7.5 ns and writes the bitstream from that run, so the bitstream itself has at least 0.5 ns of slack: worst paths 7.475 ns receive, 7.403 ns transmit. ISE stops improving a placement once its constraint is met, so building against 8 ns would leave about 35 ps. 5,262 LUTs, 5,321 registers, 68 block RAMs, 4 DSPs. Generated Verilog tested in simulation; `make -C synth timing` runs place and route at standard effort against 8 ns |
 | `formal/` | Proves the book FSM's control properties at a small geometry |
 | `tb/uvm/` | UVM testbench for `rtl/book.sv` on Vivado xsim, golden model via DPI-C; local only, not in CI |
 
@@ -122,8 +122,9 @@ python3 host/send.py SPY.mold
 takes 114 cycles (912 ns) on the wire, so a packet of up to 60 messages needs
 about 55 us to drain, while a full-rate feed delivers a message about every 32
 cycles. Faster than about 18,000 packets a second overflows the snapshot FIFO
-(`snap_seq` gaps and the `snap_overflow` LED). `recv.py` reports host-side socket drops separately;
-if it reports any, raise `net.core.rmem_max` or lower `--pps`.
+(`snap_seq` gaps and the `snap_overflow` LED). `recv.py` fails on any `snap_seq` gap and reports
+host-side socket drops separately; if it reports any, raise `net.core.rmem_max` or lower `--pps`.
+`send.py` refuses a `.mold` packet over 1472 bytes, which Linux would fragment and the board drop.
 
 ## spec/ is the contract
 

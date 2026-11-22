@@ -13,15 +13,19 @@
 #include "command.h"
 #include "snapshot.h"
 
+namespace spec {
+#include "itch_defs.h"
+}
+
 static uint32_t Budget(char type) {
 	switch (type) {
-	case 'A': return 38;
-	case 'F': return 42;
-	case 'E': return 33;
-	case 'C': return 38;
-	case 'X': return 25;
-	case 'D': return 21;
-	case 'U': return 37;
+	case 'A': return spec::ITCH_ADD_ORDER_LEN + spec::MOLD_MSGLEN_W;
+	case 'F': return spec::ITCH_ADD_ORDER_MPID_LEN + spec::MOLD_MSGLEN_W;
+	case 'E': return spec::ITCH_ORDER_EXECUTED_LEN + spec::MOLD_MSGLEN_W;
+	case 'C': return spec::ITCH_ORDER_EXECUTED_WITH_PRICE_LEN + spec::MOLD_MSGLEN_W;
+	case 'X': return spec::ITCH_ORDER_CANCEL_LEN + spec::MOLD_MSGLEN_W;
+	case 'D': return spec::ITCH_ORDER_DELETE_LEN + spec::MOLD_MSGLEN_W;
+	case 'U': return spec::ITCH_ORDER_REPLACE_LEN + spec::MOLD_MSGLEN_W;
 	default:  return 8;
 	}
 }

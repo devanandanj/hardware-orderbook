@@ -7,6 +7,7 @@
 #                                 replay a .mold file from golden/tools/itch_to_mold.py
 
 ROOT   := $(abspath ../..)
+BUILD  ?= ./build
 RTL    ?= $(ROOT)/rtl/ingress.sv
 SEED   ?= 1
 ROUNDS ?= 10
@@ -14,14 +15,14 @@ GOLDEN := $(addprefix $(ROOT)/golden/src/,command.cpp itchparser.cpp book.cpp or
 
 .PHONY: run replay clean
 
-run: build/Vingress
-	./build/Vingress $(SEED) $(ROUNDS)
+run: $(BUILD)/Vingress
+	$(BUILD)/Vingress $(SEED) $(ROUNDS)
 
-replay: build/Vingress
-	./build/Vingress --mold $(MOLD) $(LOCATE)
+replay: $(BUILD)/Vingress
+	$(BUILD)/Vingress --mold $(MOLD) $(LOCATE)
 
-build/Vingress: tb.cpp $(RTL) $(GOLDEN)
-	verilator --cc --exe --build -j 1 -O2 -Wno-fatal --Mdir build \
+$(BUILD)/Vingress: tb.cpp $(RTL) $(GOLDEN)
+	verilator --cc --exe --build -j 1 -O2 -Wno-fatal --Mdir $(BUILD) \
 	    --top-module ingress -I$(ROOT)/spec/generated \
 	    -CFLAGS "-std=c++20 -I$(ROOT)/golden/include" \
 	    $(RTL) $(abspath tb.cpp) $(GOLDEN)

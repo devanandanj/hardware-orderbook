@@ -37,8 +37,8 @@ module async_fifo #(
 
   logic [W-1:0] mem[0:DEPTH-1];
 
-  logic [A:0] wbin, wgray, rgray_w1, rgray_w2;
-  logic [A:0] rbin, rgray, wgray_r1, wgray_r2;
+  logic [A:0] wbin, wgray, rbin, rgray;
+  (* ASYNC_REG = "TRUE" *) logic [A:0] rgray_w1, rgray_w2, wgray_r1, wgray_r2;
 
   assign w_room  = wgray != {~rgray_w2[A:A-1], rgray_w2[A-2:0]};
   assign r_avail = rgray != wgray_r2;

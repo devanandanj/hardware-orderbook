@@ -14,6 +14,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "spec" / "genera
 import itch_defs as d  # noqa: E402
 
 
+# 1500-byte MTU minus IPv4 and UDP headers; Linux fragments larger datagrams and the board drops fragments.
+MAX_DATAGRAM = 1472
+
+
 def mold_packets(data: bytes):
     pos = 0
     while pos < len(data):
@@ -30,6 +34,8 @@ def mold_packets(data: bytes):
             end += d.MOLD_MSGLEN_W + length
         if end > len(data):
             raise ValueError(f"truncated packet at byte {pos}")
+        if end - pos > MAX_DATAGRAM:
+            raise ValueError(f"packet at byte {pos} is {end - pos} bytes, over the {MAX_DATAGRAM}-byte datagram limit")
         yield data[pos:end], count
         pos = end
 

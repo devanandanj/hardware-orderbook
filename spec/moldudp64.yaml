@@ -34,7 +34,12 @@ control_counts:
 gap_detection:
   enabled: true
   # A sequence number lower than expected means a duplicate or a
-  # retransmission; it is ignored rather than treated as a gap.
+  # retransmission; it is ignored rather than treated as a gap. It is dropped
+  # whole, even when it overlaps the expected sequence (seq 95 with 10
+  # messages when 100 is expected loses 100-104, and the next packet flags
+  # the gap). The gap check runs at the header, before the FCS is known, so
+  # a bad frame with a corrupted sequence can also set mold_gap_seen; it
+  # sets book_tainted too.
   ignore_retransmissions: true
   # A packet whose frame fails its FCS has already been applied: the RTL
   # forwards cut-through and cannot take messages back. It still advances

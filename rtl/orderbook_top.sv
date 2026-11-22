@@ -39,7 +39,7 @@ module orderbook_top #(
     output logic snap_overflow
 );
 
-  logic [1:0] rx_rst_q, tx_rst_q;
+  (* ASYNC_REG = "TRUE" *) logic [1:0] rx_rst_q, tx_rst_q;
 
   always_ff @(posedge gmii_rx_clk or posedge rst_async) begin
     if (rst_async) rx_rst_q <= 2'b11;

@@ -40,10 +40,15 @@ def test_send(tmp: Path) -> None:
     assert got == packets, "send.py changed packet boundaries or bytes"
     assert out.startswith("sent 4 packets, 3 messages"), out
 
+    path.write_bytes(mold(5, [b"A" * 36] * 39))
+    big = subprocess.run([sys.executable, HERE / "send.py", path, "--board", f"127.0.0.1:{PORT}"],
+                         capture_output=True, text=True)
+    assert big.returncode != 0 and "over the 1472-byte datagram limit" in big.stderr, big.stderr
 
-def run_recv(sends: list[bytes], golden: Path) -> tuple[int, str]:
-    proc = subprocess.Popen([sys.executable, HERE / "recv.py", "--listen", f"127.0.0.1:{PORT}",
-                             "--golden", golden, "--idle", "0.3"],
+
+def run_recv(sends: list[bytes], golden: Path | None) -> tuple[int, str]:
+    proc = subprocess.Popen([sys.executable, HERE / "recv.py", "--listen", f"127.0.0.1:{PORT}", "--idle", "0.3"]
+                            + (["--golden", golden] if golden else []),
                             stdout=subprocess.PIPE, text=True)
     assert "listening" in proc.stdout.readline()
     tx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -64,6 +69,9 @@ def test_recv(tmp: Path) -> None:
 
     rc, out = run_recv(board[:40], golden)
     assert rc == 1 and "0 mismatched" in out and "10 golden snapshots never arrived" in out, out
+
+    rc, out = run_recv(board[:10] + board[11:], None)
+    assert rc == 1 and "1 missing in sequence" in out and "snapshots missing" in out, out
 
     bad = board[:10] + board[11:]
     bad[20] = snap(21, 0, 0, bid=2999900)

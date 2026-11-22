@@ -54,13 +54,13 @@ package book_tb_pkg;
 
   function automatic int unsigned budget(byte unsigned t);
     case (t)
-      "A": return 38;
-      "F": return 42;
-      "E": return 33;
-      "C": return 38;
-      "X": return 25;
-      "D": return 21;
-      "U": return 37;
+      "A": return `ITCH_ADD_ORDER_LEN + `MOLD_MSGLEN_W;
+      "F": return `ITCH_ADD_ORDER_MPID_LEN + `MOLD_MSGLEN_W;
+      "E": return `ITCH_ORDER_EXECUTED_LEN + `MOLD_MSGLEN_W;
+      "C": return `ITCH_ORDER_EXECUTED_WITH_PRICE_LEN + `MOLD_MSGLEN_W;
+      "X": return `ITCH_ORDER_CANCEL_LEN + `MOLD_MSGLEN_W;
+      "D": return `ITCH_ORDER_DELETE_LEN + `MOLD_MSGLEN_W;
+      "U": return `ITCH_ORDER_REPLACE_LEN + `MOLD_MSGLEN_W;
       default: return 8;
     endcase
   endfunction

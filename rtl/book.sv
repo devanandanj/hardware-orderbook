@@ -371,13 +371,13 @@ module book (
 
     function automatic logic [5:0] budget(input logic [7:0] t);
         case (t)
-            "A": budget = 6'd38;
-            "F": budget = 6'd42;
-            "E": budget = 6'd33;
-            "C": budget = 6'd38;
-            "X": budget = 6'd25;
-            "D": budget = 6'd21;
-            "U": budget = 6'd37;
+            "A": budget = `ITCH_ADD_ORDER_LEN + `MOLD_MSGLEN_W;
+            "F": budget = `ITCH_ADD_ORDER_MPID_LEN + `MOLD_MSGLEN_W;
+            "E": budget = `ITCH_ORDER_EXECUTED_LEN + `MOLD_MSGLEN_W;
+            "C": budget = `ITCH_ORDER_EXECUTED_WITH_PRICE_LEN + `MOLD_MSGLEN_W;
+            "X": budget = `ITCH_ORDER_CANCEL_LEN + `MOLD_MSGLEN_W;
+            "D": budget = `ITCH_ORDER_DELETE_LEN + `MOLD_MSGLEN_W;
+            "U": budget = `ITCH_ORDER_REPLACE_LEN + `MOLD_MSGLEN_W;
             default: budget = 6'd8;
         endcase
     endfunction

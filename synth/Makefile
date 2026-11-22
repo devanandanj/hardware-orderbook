@@ -35,23 +35,18 @@ build/.stamp: $(BOOK) $(ETH) $(BOARD) $(INC)
 	python3 xst_fix.py build/*.v build/board/*.v
 	touch $@
 
+# check builds into build/tb/, so it never touches the normal tb builds.
 check: all
 	iverilog -g2001 -t null build/*.v
+	mkdir -p build/tb
 	for t in ingress order_table price_slot price_book; do \
-	    $(MAKE) -C $(ROOT)/tb/$$t clean && \
-	    $(MAKE) -C $(ROOT)/tb/$$t RTL=$(CURDIR)/build/$$t.v || exit 1; \
-	    $(MAKE) -C $(ROOT)/tb/$$t clean; \
+	    $(MAKE) -C $(ROOT)/tb/$$t BUILD=$(CURDIR)/build/tb/$$t RTL=$(CURDIR)/build/$$t.v || exit 1; \
 	done
-	$(MAKE) -C $(ROOT)/tb/egress clean
-	$(MAKE) -C $(ROOT)/tb/egress RTL="$(addprefix $(CURDIR)/build/,egress.v async_fifo.v)"
-	$(MAKE) -C $(ROOT)/tb/egress clean
-	$(MAKE) -C $(ROOT)/tb/top clean
-	$(MAKE) -C $(ROOT)/tb/top RTL="$(wildcard $(CURDIR)/build/*.v)"
-	$(MAKE) -C $(ROOT)/tb/top clean
-	$(MAKE) -C $(ROOT)/tb/book clean
-	$(MAKE) -C $(ROOT)/tb/book \
+	$(MAKE) -C $(ROOT)/tb/egress BUILD=$(CURDIR)/build/tb/egress \
+	    RTL="$(addprefix $(CURDIR)/build/,egress.v async_fifo.v)"
+	$(MAKE) -C $(ROOT)/tb/top BUILD=$(CURDIR)/build/tb/top RTL="$(wildcard $(CURDIR)/build/*.v)"
+	$(MAKE) -C $(ROOT)/tb/book BUILD=$(CURDIR)/build/tb/book \
 	    RTL="$(addprefix $(CURDIR)/build/,book.v order_table.v price_slot.v price_book.v)"
-	$(MAKE) -C $(ROOT)/tb/book clean
 
 timing: all
 	mkdir -p build/ise

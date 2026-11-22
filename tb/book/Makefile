@@ -6,6 +6,7 @@
 # RTL may name one sv2v output file holding all four modules.
 
 ROOT   := $(abspath ../..)
+BUILD  ?= ./build
 RTL    ?= $(addprefix $(ROOT)/rtl/,book.sv order_table.sv price_slot.sv price_book.sv)
 SEED   ?= 1
 ROUNDS ?= 6
@@ -13,13 +14,13 @@ GOLDEN := $(addprefix $(ROOT)/golden/src/,book.cpp command.cpp itchparser.cpp or
 
 .PHONY: run clean
 
-run: build/Vbook
-	./build/Vbook $(SEED) $(ROUNDS)
+run: $(BUILD)/Vbook
+	$(BUILD)/Vbook $(SEED) $(ROUNDS)
 
-build/Vbook: tb.cpp $(RTL) $(ROOT)/rtl/book_pkg.sv $(GOLDEN)
-	verilator --cc --exe --build -j 1 -O2 -Wno-fatal --public-flat-rw --Mdir build \
+$(BUILD)/Vbook: tb.cpp $(RTL) $(ROOT)/rtl/book_pkg.sv $(GOLDEN)
+	verilator --cc --exe --build -j 1 -O2 -Wno-fatal --public-flat-rw --Mdir $(BUILD) \
 	    --top-module book -I$(ROOT)/rtl -I$(ROOT)/spec/generated \
-	    -CFLAGS "-std=c++20 -I$(ROOT)/golden/include" \
+	    -CFLAGS "-std=c++20 -I$(ROOT)/golden/include -I$(ROOT)/spec/generated" \
 	    $(RTL) $(abspath tb.cpp) $(GOLDEN)
 
 clean:

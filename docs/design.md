@@ -1,0 +1,110 @@
+# Design notes
+
+Background for the README: what the engine is, why it is built this way, and
+how it is verified.
+
+## What it is
+
+An ITCH **book reconstruction** engine, not a matching engine. ITCH 5.0 is an
+outbound market data feed. It reports fills as `E` messages, so the receiver
+must not match orders itself; doing so would double-count the executions the
+feed already reports.
+
+Scope:
+
+- one symbol, selected by its stock locate at build time;
+- seven message types: `A`, `F`, `E`, `C`, `X`, `D`, `U`;
+- the geometry in `spec/book.yaml`: an order table of 1024 sets x 3 ways plus
+  a 16-entry overflow CAM, and 16,384 price levels per side;
+- output: the best bid and offer, one 48-byte UDP packet per book message.
+
+## Data path
+
+```
+GMII rx -> eth_stack (MAC, IPv4, UDP) -> ingress (MoldUDP64, ITCH parse)
+        -> book (order table + price books) -> egress (snapshot frame) -> GMII tx
+```
+
+`eth_stack`, ingress and the book run on the PHY's 125 MHz receive clock.
+Egress crosses to the 125 MHz transmit clock through `async_fifo`.
+
+## Latency and throughput
+
+- `t_arrive` is the cycle ingress takes the last byte of an ITCH message;
+  `t_commit` is the cycle the book finishes it. The PHY, MAC and egress are
+  not included.
+- Book update: 10 to 19 cycles (A/F 10, E/C/X/D 15, U 19). Arrival to
+  commit: at most 20 cycles (160 ns). Both are measured in simulation
+  (`tb/book`, UVM, the SPY day).
+- Messages are issued cut-through, before the frame's FCS is known. A frame
+  that fails its FCS has already been applied: it still advances the Mold
+  sequence, so a resend is not applied twice, and it sets the sticky
+  `book_tainted` status bit (and the centre LED) from the next packet on.
+- The slowest command (`U`, 19 cycles) finishes before the shortest book
+  message (`D`, 21 cycles with its length prefix) can finish arriving, and
+  ingress holds one command while the next arrives, so the book keeps up with
+  a line-rate feed.
+- `formal/` proves a looser bound: every command finishes within the time its
+  own message takes to arrive, and within 25 cycles. Proving 19 would need an
+  invariant that no level's order count is near wrapping, which k-induction
+  cannot get cheaply from the memories.
+- Output is the bottleneck. Each snapshot frame takes 114 cycles on the wire,
+  so one 1G link carries about 1.1M snapshots per second, while a full-rate
+  feed delivers a message about every 32 cycles. The host sender is paced.
+- Order table capacity: with random order numbers the CAM fills at about 900
+  live orders (median 917 over 200 trials). The SPY day peaks at 270 live
+  orders and never fills it.
+
+## Decisions
+
+| Decision | Choice | Why |
+|---|---|---|
+| RTL language | SystemVerilog, converted to Verilog with sv2v for ISE | The XC5VLX110T is supported only by ISE, and XST reads no SystemVerilog. The `.sv` files stay the source of truth. Formal properties sit under `` `ifdef FORMAL ``, which sv2v and ISE never see. Yosys limits the subset: memories are plain vectors, packed structs are assigned rather than cast, package names are qualified, functions assign to their name, packed arrays are one-dimensional |
+| Order lookup | Set-associative hash table in BRAM, plus a small flop CAM | One BRAM bank per way reads a whole set in a cycle; the CAM catches set overflow. The golden model mirrors placement bit-exactly, so an order dropped in one is dropped in the other |
+| Throughput | Multi-cycle FSM, not one message per cycle | The shortest book message takes about 21 cycles to arrive on an 8-bit datapath, which leaves room for several memory accesses |
+| Egress | Fixed 48-byte big-endian UDP packet per book message | Full depth does not fit on the wire. UDP already gives framing, length and a checksum. A fixed size makes the serializer a register file plus a byte counter |
+| Trace | The snapshot bytes are the verification trace | The golden model emits the same format, so the scoreboard is a byte diff with the timestamps masked |
+| Wire formats | One YAML spec, generated into Verilog, C++ and Python | The project once had two incompatible hand-written snapshot formats. `gen.py` refuses fields that are not contiguous or do not sum to the declared length |
+
+## Verification
+
+| Bench | What it checks |
+|---|---|
+| `tb/order_table`, `tb/price_slot`, `tb/price_book` | Each block against the golden model's own code, directed corners plus random traffic; price to slot for every price in the window |
+| `tb/book` | Every memory write and the per-type cycle budget against golden |
+| `tb/ingress` | Parser against golden's parser; Mold sequence rules (gaps, retransmissions, bad FCS) |
+| `tb/egress` | Snapshot bytes against golden's encoder, across unrelated clock ratios and a full FIFO |
+| `tb/top` | Whole design, GMII frames in to GMII frames out, against golden; also replays a `.mold` file |
+| `tb/uvm` | `rtl/book.sv` on Vivado xsim with golden via DPI-C (below) |
+| `formal/` | SymbiYosys proofs of the book FSM's control properties at a small geometry; see `formal/README.md` |
+| `synth check` | The sv2v output rerun through the block and top benches |
+
+The UVM bench (`tb/uvm/`, Vivado 2026.1, local only):
+
+- **Agent:** the driver puts noise on the command inputs while valid is low.
+  The monitor pairs each accepted command with its `done` and with every
+  order-table, CAM and price-level write in between, taken from `book_wr_if`,
+  which is bound into `book`.
+- **Scoreboard:** applies each command to golden through DPI-C
+  (`golden/include/golden_api.h`) and compares status bits, every memory
+  write in order, the BBO, and the cycle count against the per-type budget.
+- **Sequences:** a full set spilling into the CAM and then dropping, both
+  ends of the price range, off-tick prices, partial/exact/oversize removes,
+  unknown references, replace variants, rescans down to an empty book, then a
+  random mix with forced hash collisions.
+- **Coverage:** message type x outcome, CAM use, partial vs. full remove, BBO
+  change. A test fails if CAM writes, drops, rejects or unknown references
+  never happened.
+- **SVA** in `book_if`: handshake, completion within 42 cycles, one status
+  bit, empty sides read zero.
+
+## Limits
+
+- Never run on the board yet.
+- One symbol per build; best bid and offer only.
+- The board answers no ARP and sends to a fixed host MAC.
+- A retransmission that overlaps the expected sequence is dropped whole (seq
+  95 with 10 messages when 100 is expected loses 100-104); the next packet
+  flags the gap. The golden model does the same.
+- The gap flag is checked at the header, before the FCS, so a bad frame with
+  a corrupted sequence can set it; that frame also sets `book_tainted`.

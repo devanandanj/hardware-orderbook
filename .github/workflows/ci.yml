@@ -58,6 +58,20 @@ jobs:
       - run: make -C tb/ingress
       - run: make -C tb/egress
       - run: make -C tb/top
+      - run: make -C tb/axis_to_gmii
+      - run: make -C tb/gmii_to_axis
+      - name: Build golden model and stress feed
+        run: |
+          cmake -S golden -B golden/build -DCMAKE_BUILD_TYPE=Release
+          cmake --build golden/build -j --target Orderbook-cpp gen_test
+          mkdir -p feed && cd feed && ../golden/build/gen_test
+          ../golden/build/Orderbook-cpp stress_test.mold stress.snapshot.bin --base-price 1000000 --symbol STRESS
+      - name: ZedBoard core, frames in to capture out, vs golden
+        run: make -C tb/zed MOLD=$PWD/feed/stress_test.mold GOLDEN=$PWD/feed/stress.snapshot.bin
+      - name: ZedBoard core flags a bad FCS
+        run: |
+          make -C tb/zed MOLD=$PWD/feed/stress_test.mold GOLDEN=$PWD/feed/stress.snapshot.bin BAD_FCS=1 BUILD=./build/bad > bad.log 2>&1 && exit 1
+          grep "book tainted from" bad.log
 
   verilog:
     name: generated Verilog for ISE

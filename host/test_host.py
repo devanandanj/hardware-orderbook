@@ -5,9 +5,11 @@ from __future__ import annotations
 
 import socket
 import struct
+import argparse
 import subprocess
 import sys
 import tempfile
+import zlib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -43,6 +45,33 @@ def test_send(tmp: Path) -> None:
     path.write_bytes(mold(5, [b"A" * 36] * 39))
     big = subprocess.run([sys.executable, HERE / "send.py", path, "--board", f"127.0.0.1:{PORT}"],
                          capture_output=True, text=True)
+    assert big.returncode != 0 and "over the 1472-byte datagram limit" in big.stderr, big.stderr
+
+
+def test_frames(tmp: Path) -> None:
+    packets = [mold(1, [b"A" * 36, b"D" * 19]), mold(3, [b"E" * 31]), mold(4, [])]
+    path = tmp / "f.mold"
+    path.write_bytes(b"".join(packets))
+    out = tmp / "f.bin"
+    subprocess.run([sys.executable, HERE / "mold_to_frames.py", path, out, "--bad-fcs", "1"],
+                   check=True, capture_output=True)
+    data = out.read_bytes()
+    pos = 0
+    for k, pkt in enumerate(packets):
+        assert pos % 4 == 0, "record not 4-byte aligned"
+        length, zero = struct.unpack_from(">HH", data, pos)
+        f = data[pos + 4:pos + 4 + length]
+        assert zero == 0 and length == max(60, 42 + len(pkt)) + 4, (k, length)
+        assert f[:6] == bytes.fromhex("020000000001") and f[12:14] == b"\x08\x00"
+        assert sum(struct.unpack(">10H", f[14:34])) % 0xFFFF == 0, "IP header checksum"
+        assert f[42:42 + len(pkt)] == pkt, "payload"
+        fcs_ok = struct.unpack("<I", f[-4:])[0] == zlib.crc32(f[:-4])
+        assert fcs_ok == (k != 1), f"frame {k} FCS ok={fcs_ok}"
+        pos += -(-(4 + length) // 4) * 4
+    assert pos == len(data), "trailing bytes"
+
+    path.write_bytes(mold(5, [b"A" * 36] * 39))
+    big = subprocess.run([sys.executable, HERE / "mold_to_frames.py", path, out], capture_output=True, text=True)
     assert big.returncode != 0 and "over the 1472-byte datagram limit" in big.stderr, big.stderr
 
 
@@ -88,10 +117,64 @@ def test_recv(tmp: Path) -> None:
     assert rc == 1 and "book tainted from snap_seq 30" in out and "0 mismatched" in out, out
 
 
+def capture(payloads: list[bytes], end: bool = True) -> bytearray:
+    sys.path.insert(0, str(HERE))
+    from mold_to_frames import frame
+    to_host = argparse.Namespace(src_mac=bytes.fromhex("020000000001"), src_ip=socket.inet_aton("192.168.10.2"),
+                                 src_port=26400, board_mac=bytes.fromhex("020000000002"),
+                                 board_ip=socket.inet_aton("192.168.10.1"), board_port=26401)
+    out = bytearray()
+    for p in payloads:
+        f = frame(p, to_host)
+        out += struct.pack(">H", len(f)) + f
+    return out + (b"\x00\x00" if end else b"")
+
+
+def run_file(buf: bytes, golden: Path, tmp: Path) -> tuple[int, str]:
+    path = tmp / "out.bin"
+    path.write_bytes(buf)
+    r = subprocess.run([sys.executable, HERE / "recv.py", "--file", path, "--golden", golden],
+                       capture_output=True, text=True)
+    return r.returncode, r.stdout
+
+
+def test_file(tmp: Path) -> None:
+    golden = tmp / "golden.bin"
+    golden.write_bytes(b"".join(snap(i) for i in range(5)))
+    board = [snap(i, 100 * i, 100 * i + 12) for i in range(5)]
+
+    rc, out = run_file(capture(board), golden, tmp)
+    assert rc == 0 and "5 compared, 0 mismatched" in out and "latency max 12 cycles" in out, out
+
+    rc, out = run_file(capture(board, end=False), golden, tmp)
+    assert rc == 1 and "truncated after 5 frames" in out, out
+
+    rc, out = run_file(capture(board) + b"\x00", golden, tmp)
+    assert rc == 1 and "1 bytes after the end record" in out, out
+
+    for offset, want in [(-1, "bad FCS"), (2 + 24, "bad IP checksum"), (2 + 0, "not addressed to the host"),
+                         (2 + 37, "not addressed to the host"), (0, "tx_er set")]:
+        buf = capture(board)
+        at = 3 * (2 + 94) + (offset if offset >= 0 else 2 + 94 + offset)
+        buf[at] ^= 0x80 if offset == 0 else 0x01
+        if offset not in (-1, 0):
+            f = bytes(buf[3 * 96 + 2:4 * 96 - 4])
+            buf[4 * 96 - 4:4 * 96] = struct.pack("<I", zlib.crc32(f))
+        rc, out = run_file(buf, golden, tmp)
+        assert rc == 1 and f"frame 3: {want}" in out and "1 golden snapshots never arrived" in out, (want, out)
+
+    short = capture(board)
+    short[3 * 96:3 * 96 + 2] = struct.pack(">H", 93)
+    rc, out = run_file(short, golden, tmp)
+    assert rc == 1 and "frame 3: length 93" in out, out
+
+
 def main() -> int:
     with tempfile.TemporaryDirectory() as t:
         test_send(Path(t))
+        test_frames(Path(t))
         test_recv(Path(t))
+        test_file(Path(t))
     print("PASS host loopback")
     return 0
 

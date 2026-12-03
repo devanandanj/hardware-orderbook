@@ -7,6 +7,7 @@ import argparse
 import socket
 import struct
 import sys
+import zlib
 from collections import Counter
 from pathlib import Path
 
@@ -33,6 +34,43 @@ def udp_rcvbuf_errors() -> int | None:
         return int(lines[1][lines[0].index("RcvbufErrors")])
     except (OSError, ValueError, IndexError):
         return None
+
+
+HOST_MAC = bytes.fromhex("020000000002")
+HOST_IP = socket.inet_aton("192.168.10.1")
+HOST_PORT = 26401
+FRAME_LEN = 42 + d.SNAP_PACKET_LEN + 4
+
+
+def from_file(buf: bytes) -> tuple[list[bytes], int]:
+    """Split gmii_to_axis's capture ([u16 len, bit 15 = tx_er][frame]... [00 00]) into UDP payloads."""
+    pkts, errors, pos, i = [], 0, 0, 0
+    while True:
+        if pos + 2 > len(buf):
+            print(f"capture truncated after {i} frames: no end record")
+            return pkts, errors + 1
+        n, er = struct.unpack_from(">H", buf, pos)[0] & 0x7FFF, buf[pos] >> 7
+        pos += 2
+        if n == 0 and not er:
+            break
+        f = buf[pos:pos + n]
+        pos += n
+        why = ("tx_er set" if er else
+               f"length {len(f)}, want {FRAME_LEN}" if len(f) != FRAME_LEN else
+               "bad FCS" if zlib.crc32(f[:-4]) != struct.unpack("<I", f[-4:])[0] else
+               "bad IP checksum" if sum(struct.unpack(">10H", f[14:34])) % 0xFFFF else
+               "not addressed to the host" if (f[:6], f[30:34], f[36:38]) != (HOST_MAC, HOST_IP, HOST_PORT.to_bytes(2, "big")) else
+               None)
+        if why:
+            print(f"frame {i}: {why}")
+            errors += 1
+        else:
+            pkts.append(f[42:42 + d.SNAP_PACKET_LEN])
+        i += 1
+    if pos != len(buf):
+        print(f"{len(buf) - pos} bytes after the end record")
+        errors += 1
+    return pkts, errors
 
 
 def collect(sock: socket.socket, idle: float) -> list[bytes]:
@@ -125,30 +163,40 @@ def diff(good: list[dict], golden: bytes) -> int:
     return mismatches
 
 
+def listen(where: tuple[str, int], idle: float) -> list[bytes]:
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 64 << 20)
+    sock.bind(where)
+    print(f"listening on {where[0]}:{where[1]}", flush=True)
+
+    drops_before = udp_rcvbuf_errors()
+    pkts = collect(sock, idle)
+    drops_after = udp_rcvbuf_errors()
+    if drops_before is not None and drops_after != drops_before:
+        print(f"host dropped {drops_after - drops_before} UDP datagrams (socket buffer full); "
+              "raise net.core.rmem_max or send slower")
+    return pkts
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--file", type=Path, help="read a ZedBoard capture (out.bin) instead of listening")
     ap.add_argument("--listen", type=addr, default=("0.0.0.0", 26401), help="ip:port")
     ap.add_argument("--golden", type=Path, help="golden snapshot.bin for the same .mold and base price")
     ap.add_argument("--idle", type=float, default=2.0, help="stop after this many quiet seconds")
     ap.add_argument("--out", type=Path, help="save the packets, concatenated like snapshot.bin")
     args = ap.parse_args()
 
-    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 64 << 20)
-    sock.bind(args.listen)
-    print(f"listening on {args.listen[0]}:{args.listen[1]}", flush=True)
-
-    drops_before = udp_rcvbuf_errors()
-    pkts = collect(sock, args.idle)
-    drops_after = udp_rcvbuf_errors()
-    if drops_before is not None and drops_after != drops_before:
-        print(f"host dropped {drops_after - drops_before} UDP datagrams (socket buffer full); "
-              "raise net.core.rmem_max or send slower")
+    errors = 0
+    if args.file:
+        pkts, errors = from_file(args.file.read_bytes())
+    else:
+        pkts = listen(args.listen, args.idle)
 
     if args.out:
         args.out.write_bytes(b"".join(pkts))
     golden = args.golden.read_bytes() if args.golden else None
-    errors = check(pkts, golden)
+    errors += check(pkts, golden)
     print("PASS" if not errors else f"FAIL: {errors} errors")
     return 1 if errors else 0
 

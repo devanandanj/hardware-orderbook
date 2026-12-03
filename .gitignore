@@ -76,3 +76,5 @@ tb/uvm/build/
 
 # SD card files for the ZedBoard run
 sd/
+
+sw/zed/build/

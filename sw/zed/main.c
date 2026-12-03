@@ -12,10 +12,11 @@
 #include "xgpio_l.h"
 #include "xil_cache.h"
 #include "xil_printf.h"
-#include "xtime_l.h"
+#include "xiltimer.h"
+#include "xparameters.h"
 
-#define DMA_BASE 0x40400000u
-#define GPIO_BASE 0x41200000u
+#define DMA_BASE XPAR_XAXIDMA_0_BASEADDR
+#define GPIO_BASE XPAR_XGPIO_0_BASEADDR
 
 #define GAP 8000u
 #define FLUSH (1u << 16)

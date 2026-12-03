@@ -186,3 +186,5 @@ module gmii_to_axis #(
   end
 
 endmodule
+
+`default_nettype wire

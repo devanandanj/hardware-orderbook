@@ -111,3 +111,5 @@ module zed_core #(
   );
 
 endmodule
+
+`default_nettype wire

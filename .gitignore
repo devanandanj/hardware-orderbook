@@ -1,5 +1,5 @@
 .vscode/
-
+.nvim/
 # Python
 __pycache__/
 *.py[cod]

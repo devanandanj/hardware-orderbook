@@ -1,34 +1,46 @@
 # hardware-orderbook
 
-An FPGA order book for one stock. It reads NASDAQ ITCH 5.0 messages, framed in
+An FPGA order book for one symbol. It reads NASDAQ ITCH 5.0 messages, framed in
 MoldUDP64, from 1G Ethernet. It rebuilds the order book in hardware and sends
 back the best bid and offer as one 48-byte UDP packet per book message.
 
-Target: Xilinx XUPV5 board (Virtex-5 XC5VLX110T), built with ISE 14.7.
+Two targets:
 
-**Status:** every block passes against a C++ golden model in simulation, from
-GMII frames in to GMII frames out. ISE meets timing at 125 MHz. It has not yet
-run on the board.
+- **XUPV5** (Virtex-5 XC5VLX110T), built with ISE 14.7. Frames come in and go
+  out over the board's Ethernet port.
+- **ZedBoard** (Zynq XC7Z020), built with Vivado and Vitis 2026.1. The ARM core
+  reads the frames from the SD card and feeds them to the core by DMA, then
+  writes the snapshots back to the card.
+
+**Status:** every block passes in simulation,
+both builds meet timing at 125 MHz. Neither
+has run on a board yet.
 
 | Result | Value |
 |---|---|
 | Book update | 10 to 19 cycles at 125 MHz (80 to 152 ns) |
 | Last message byte to book commit | at most 20 cycles (160 ns), measured in simulation |
 | Real-day replay | SPY, 2019-07-30 NASDAQ BX, 260,752 messages, every snapshot matches golden |
-| Timing | worst paths 7.458 ns (rx) and 7.311 ns (tx) against an 8 ns clock |
-| Size | 5,261 LUTs (7.6%), 5,321 registers, 65 of 148 block RAMs, 4 DSPs |
+| Timing, XUPV5 | worst paths 7.458 ns (rx) and 7.311 ns (tx) against an 8 ns clock |
+| Timing, ZedBoard | worst setup slack 0.165 ns, hold slack 0.021 ns |
+| Size, XUPV5 | 5,261 LUTs (7.6%), 5,321 registers, 65 of 148 block RAMs, 4 DSPs |
+| Size, ZedBoard | 9,061 LUTs (17%), 11,806 registers, 69.5 of 140 block RAMs, with the DMA and AXI glue |
 
 How it works and why: [docs/design.md](docs/design.md).
 
 ## Layout
 
 ```
-rtl/       SystemVerilog design (orderbook_top.sv is the core, xupv5_top.sv the board)
+rtl/       SystemVerilog design (orderbook_top.sv is the core, xupv5_top.sv the XUPV5 board)
+rtl/zed/   ZedBoard glue: AXI-Stream to GMII and back, zed_top.v for the block design
 spec/      wire formats and book size in YAML; gen.py writes the constants for all languages
-tb/        Verilator benches per block, tb/top for the whole design, tb/uvm (Vivado)
+tb/        Verilator benches per block, tb/top and tb/zed for the whole design, tb/uvm (Vivado)
 formal/    SymbiYosys proofs of the book state machine
 synth/     sv2v conversion, ISE build, pin constraints (xupv5.ucf)
-host/      send.py replays a feed to the board, recv.py checks what comes back
+vivado/    ZedBoard block design and bitstream (build.tcl)
+sw/zed/    bare-metal ARM program for the ZedBoard, Vitis build, JTAG run
+host/      send.py replays a feed to the board, recv.py checks what comes back,
+           mold_to_frames.py makes the ZedBoard's SD card file
 golden/    C++ golden model (submodule)
 ethernet/  GMII MAC, IPv4 and UDP front end (submodule)
 ```
@@ -43,8 +55,9 @@ ethernet/  GMII MAC, IPv4 and UDP front end (submodule)
 | sv2v | 0.0.13 | `synth/` |
 | Icarus Verilog | | `make -C synth check` |
 | [OSS CAD Suite](https://github.com/YosysHQ/oss-cad-suite-build) (SymbiYosys, bitwuzla) | | `formal/` |
-| Xilinx ISE | 14.7 | bitstream |
-| Xilinx Vivado | 2026.1 | `tb/uvm` only |
+| Xilinx ISE | 14.7 | XUPV5 bitstream |
+| Xilinx Vivado | 2026.1 | ZedBoard bitstream, `tb/uvm` |
+| Xilinx Vitis (with Zynq-7000) | 2026.1 | ZedBoard ARM program |
 
 On Ubuntu:
 
@@ -79,6 +92,8 @@ make -C tb/book
 make -C tb/ingress
 make -C tb/egress
 make -C tb/top
+make -C tb/axis_to_gmii
+make -C tb/gmii_to_axis
 make -C synth check
 make -C formal prove cover    # after: source <oss-cad-suite>/environment
 ```
@@ -120,7 +135,13 @@ tb/uvm/run.sh
    make -C tb/top replay MOLD=$PWD/golden/sample/SPY.mold LOCATE=7397 BASE=3000000
    ```
 
-## 5. Build the bitstream
+   or through the ZedBoard design, DMA side included:
+
+   ```bash
+   make -C tb/zed MOLD=$PWD/golden/sample/SPY.mold GOLDEN=$PWD/golden/sample/SPY.snapshot.bin LOCATE=7397 BASE=3000000
+   ```
+
+## 5. XUPV5: build the bitstream
 
 The board sends snapshots to a fixed host MAC and answers no ARP, so build for
 your host's network card and your symbol:
@@ -137,7 +158,7 @@ make -C synth bit HOST_MAC=60cf84d09505 LOCATE=7397 BASE=3000000
 Fixed addresses: the board is `192.168.10.2`, port 26400, MAC
 `02:00:00:00:00:01`; it sends to `192.168.10.1`, port 26401.
 
-## 6. Run on the board
+## 6. XUPV5: run on the board
 
 1. **Jumpers:** set the PHY to GMII. J22 and J23 on pins 1-2, J24 open (UG347,
    Table 1-15).
@@ -195,6 +216,82 @@ Fixed addresses: the board is `192.168.10.2`, port 26400, MAC
 | `snapshots missing` | lower `--pps`; if it also says `host dropped`, raise `net.core.rmem_max` |
 | `book tainted` | a bad frame reached the board; press SW14 and rerun |
 | mismatch at `snap_seq N` | check that `LOCATE` and `BASE` match the golden run |
+
+## 7. ZedBoard: build
+
+The commands below are for bash; from fish, run `bash` first.
+
+1. **Bitstream and hardware platform.** This takes about 6 minutes and peaks
+   at about 4.5 GB of memory:
+
+   ```bash
+   source ~/2026.1/Vivado/settings64.sh
+   make -C vivado LOCATE=7397 BASE=3000000
+   ```
+
+   The output is in `vivado/build/7397-3000000/`: `zed.bit`, `zed.xsa`,
+   `timing.rpt` and `util.rpt`. The build stops with an error if timing fails.
+2. **ARM program.** This builds the Vitis platform, the first-stage boot loader
+   and `app.elf`, and makes `BOOT.BIN` for booting from the SD card:
+
+   ```bash
+   make -C sw/zed boot
+   ```
+
+   For another `LOCATE` or `BASE`, pass `XSA=` with the path of that build's
+   `zed.xsa`.
+3. **SD card.** Format a microSD card as FAT32 and copy `frames.bin` to its
+   root:
+
+   ```bash
+   python3 host/mold_to_frames.py golden/sample/SPY.mold frames.bin
+   ```
+
+`vivado/build.tcl` and `sw/zed/build.py` recreate their projects from scratch
+on every run. You can open `vivado/build/*/proj/zed.xpr` in the Vivado GUI to
+look at the design, but put lasting changes into `build.tcl`.
+
+## 8. ZedBoard: run on the board
+
+1. **Jumpers:** MIO2 to MIO6 all on GND for JTAG boot. To boot from the SD
+   card instead, put MIO4 and MIO5 on 3V3 and copy
+   `sw/zed/build/BOOT.BIN` to the card.
+2. **Cables:** power, USB to PROG (J17) for JTAG, USB to UART (J14). Insert the
+   SD card before power-on.
+3. **Console:** `picocom -b 115200 /dev/ttyACM0`
+4. **Run:**
+
+   ```bash
+   make -C sw/zed run
+   ```
+
+   This programs the FPGA, starts the ARM and runs the program. It prints the
+   number of frames sent, the bytes captured and the five status flags, then
+   `DONE`. Every flag should be 0.
+5. **Check:** move the card to the PC, copy `OUT.BIN` off it, then:
+
+   ```bash
+   python3 host/recv.py --file out.bin --golden golden/sample/SPY.snapshot.bin
+   ```
+
+The program sends each frame with a gap of 8,000 cycles (64 us) after it,
+so the output never overflows. Latency is measured inside the FPGA, not by the
+PC.
+
+| Status flag | 1 means |
+|---|---|
+| `mold_gap_seen` | a MoldUDP64 sequence gap was seen |
+| `book_tainted` | a frame that failed its checksum was applied |
+| `cmd_overrun` | a book message was lost because the book was busy |
+| `snap_overflow` | a snapshot was dropped inside the core |
+| `tx_overflow` | a frame was dropped on the way out |
+
+| The console says | Do this |
+|---|---|
+| nothing | try `/dev/ttyACM1`; check the boot jumpers |
+| `FAIL: no FAT SD card` | reformat as FAT32; insert the card before power-on |
+| `FAIL: cannot open frames.bin` | put `frames.bin` in the card's root folder |
+| `... timed out` or `DMA error` | note the status value it prints and the frame number |
 
 ## License
 

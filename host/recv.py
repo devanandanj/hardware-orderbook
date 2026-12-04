@@ -121,7 +121,8 @@ def check(pkts: list[bytes], golden: bytes | None) -> int:
     tainted = [f["snap_seq"] for f in good if f["status"] >> d.SNAP_STATUS_BITS["book_tainted"] & 1]
     if tainted:
         print(f"book tainted from snap_seq {tainted[0]}: a frame that failed its FCS was applied, and its own "
-              "snapshots, just before this one, are not flagged; press SW14 to reset the core")
+              "snapshots, just before this one, are not flagged; reset the core and rerun (SW14 on the XUPV5, "
+              "the ZedBoard program resets it every run)")
         errors += 1
 
     lat = Counter((f["t_commit"] - f["t_arrive"]) & 0xFFFFFFFF for f in good)

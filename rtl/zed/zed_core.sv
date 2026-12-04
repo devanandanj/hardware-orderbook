@@ -83,7 +83,7 @@ module zed_core #(
   ) core (
       .gmii_rx_clk  (rx_clk),
       .gtx_clk      (tx_clk),
-      .rst_async    (rst_async),
+      .rst_async    (rx_rst_q[1]),
       .gmii_rxd     (rxd),
       .gmii_rx_dv   (rx_dv),
       .gmii_rx_er   (rx_er),

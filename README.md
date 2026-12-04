@@ -22,9 +22,9 @@ has run on a board yet.
 | Last message byte to book commit | at most 20 cycles (160 ns), measured in simulation |
 | Real-day replay | SPY, 2019-07-30 NASDAQ BX, 260,752 messages, every snapshot matches golden |
 | Timing, XUPV5 | worst paths 7.458 ns (rx) and 7.311 ns (tx) against an 8 ns clock |
-| Timing, ZedBoard | worst setup slack 0.165 ns, hold slack 0.021 ns |
+| Timing, ZedBoard | worst setup slack 0.222 ns, hold slack 0.014 ns |
 | Size, XUPV5 | 5,261 LUTs (7.6%), 5,321 registers, 65 of 148 block RAMs, 4 DSPs |
-| Size, ZedBoard | 9,061 LUTs (17%), 11,806 registers, 69.5 of 140 block RAMs, with the DMA and AXI glue |
+| Size, ZedBoard | 9,060 LUTs (17%), 11,806 registers, 69.5 of 140 block RAMs, with the DMA and AXI glue |
 
 How it works and why: [docs/design.md](docs/design.md).
 
@@ -273,6 +273,19 @@ look at the design, but put lasting changes into `build.tcl`.
    ```bash
    python3 host/recv.py --file out.bin --golden golden/sample/SPY.snapshot.bin
    ```
+
+   It prints `PASS` and the latency spread from `t_arrive` and `t_commit`.
+6. **Fault injection (optional):** make a `frames.bin` with two corrupted FCS
+   fields and run it the same way:
+
+   ```bash
+   python3 host/mold_to_frames.py golden/sample/SPY.mold frames.bin --bad-fcs 100 --bad-fcs 2000
+   ```
+
+   The console should show `book_tainted=1`, and `recv.py` should report
+   `book tainted from snap_seq 4525` with every later snapshot differing from
+   golden only in its status byte. That is the expected result, so `recv.py`
+   says `FAIL`.
 
 The program sends each frame with a gap of 8,000 cycles (64 us) after it,
 so the output never overflows. Latency is measured inside the FPGA, not by the

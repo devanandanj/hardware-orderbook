@@ -28,6 +28,48 @@ GMII rx -> eth_stack (MAC, IPv4, UDP) -> ingress (MoldUDP64, ITCH parse)
 `eth_stack`, ingress and the book run on the PHY's 125 MHz receive clock.
 Egress crosses to the 125 MHz transmit clock through `async_fifo`.
 
+## ZedBoard
+
+The ZedBoard's Ethernet PHY is wired to the ARM side of the Zynq, so the
+fabric cannot reach a cable. The core stays the same and an SD card file
+stands in for the cable:
+
+```
+SD frames.bin -> ARM (main.c) -> AXI DMA MM2S -> clock converter -> 32 to 8 bit
+  -> axis_to_gmii -> orderbook_top -> gmii_to_axis
+  -> 8 to 32 bit -> clock converter -> AXI DMA S2MM -> ARM -> SD out.bin
+```
+
+- `host/mold_to_frames.py` turns a `.mold` file into whole Ethernet frames,
+  FCS included, as `[u16 length][u16 0][frame][pad to 4]` records.
+  `--bad-fcs N` corrupts frame N's FCS for fault injection.
+- `axis_to_gmii` buffers 4 KB and starts a frame only once all of it is in,
+  so GMII never stalls mid-frame. Between frames it waits `gap` cycles
+  (software sets 8,000, about 64 us): one frame can carry dozens of
+  messages, and each snapshot takes 114 cycles to send.
+- `gmii_to_axis` strips the preamble and writes `[u16 length][frame]`
+  records, with bit 15 of the length set if `tx_er` was seen. When software
+  raises `flush` it writes an end record `00 00` with TLAST, which completes
+  the single long S2MM transfer.
+- `zed_top.v` is a Verilog-2001 wrapper, because Vivado's block design does
+  not take a SystemVerilog module reference. It exposes the core to one AXI
+  GPIO: `gap[15:0]`, `flush` (bit 16) and a core reset (bit 17) out, the five
+  sticky status flags in.
+- Clocks: the PS gives 100 MHz to the AXI side, and a clock wizard makes
+  separate rx and tx clocks of 125 MHz each. rx and tx come from one MMCM and
+  are timed as synchronous. The only crossings to the PS clock are the two
+  AXI clock converters, which bring their own constraints, and `zed_top`'s
+  reset, flush, status and gap, which `vivado/zed.xdc` names one by one.
+- `sw/zed/main.c` is bare metal. It drives the DMA and GPIO registers
+  directly, sends one MM2S transfer per frame, waits for the input buffer to
+  play out, raises `flush`, and saves the capture. `host/recv.py --file`
+  checks the frames (length, FCS, IP checksum, addresses) and diffs the
+  snapshots against golden.
+- Latency is not measured from outside on this board. Every snapshot
+  carries `t_arrive` and `t_commit`, and `recv.py` reports their difference.
+- `tb/zed` runs `zed_core` in Verilator with this exact file format, random
+  stalls on both streams and slightly different rx and tx clock periods.
+
 ## Latency and throughput
 
 - `t_arrive` is the cycle ingress takes the last byte of an ITCH message;
@@ -39,7 +81,8 @@ Egress crosses to the 125 MHz transmit clock through `async_fifo`.
 - Messages are issued cut-through, before the frame's FCS is known. A frame
   that fails its FCS has already been applied: it still advances the Mold
   sequence, so a resend is not applied twice, and it sets the sticky
-  `book_tainted` status bit (and the centre LED) from the next packet on.
+  `book_tainted` status bit (and the centre LED on the XUPV5) from the next
+  packet on.
 - The slowest command (`U`, 19 cycles) finishes before the shortest book
   message (`D`, 21 cycles with its length prefix) can finish arriving, and
   ingress holds one command while the next arrives, so the book keeps up with
@@ -75,6 +118,8 @@ Egress crosses to the 125 MHz transmit clock through `async_fifo`.
 | `tb/ingress` | Parser against golden's parser; Mold sequence rules (gaps, retransmissions, bad FCS) |
 | `tb/egress` | Snapshot bytes against golden's encoder, across unrelated clock ratios and a full FIFO |
 | `tb/top` | Whole design, GMII frames in to GMII frames out, against golden; also replays a `.mold` file |
+| `tb/axis_to_gmii`, `tb/gmii_to_axis` | The ZedBoard stream adapters: framing, gap, backpressure, overflow, flush |
+| `tb/zed` | `zed_core` from an SD card file to the captured output file, checked by `recv.py --file`; CI also runs it with a bad FCS |
 | `tb/uvm` | `rtl/book.sv` on Vivado xsim with golden via DPI-C (below) |
 | `formal/` | SymbiYosys proofs of the book FSM's control properties at a small geometry; see `formal/README.md` |
 | `synth check` | The sv2v output rerun through the block and top benches |
@@ -102,7 +147,9 @@ The UVM bench (`tb/uvm/`, Vivado 2026.1, local only):
 
 - Never run on the board yet.
 - One symbol per build; best bid and offer only.
-- The board answers no ARP and sends to a fixed host MAC.
+- The XUPV5 build answers no ARP and sends to a fixed host MAC.
+- The ZedBoard build uses no cable, so it cannot measure latency from
+  outside the FPGA.
 - A retransmission that overlaps the expected sequence is dropped whole (seq
   95 with 10 messages when 100 is expected loses 100-104); the next packet
   flags the gap. The golden model does the same.

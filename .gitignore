@@ -1,14 +1,13 @@
 .vscode/
 *.logfile
 .nvim/
-# Python
+
 __pycache__/
 *.py[cod]
 .venv/
 venv/
 .pytest_cache/
 
-# C++ / CMake
 build/
 cmake-build-*/
 out/
@@ -18,7 +17,6 @@ out/
 *.ilk
 *.pdb
 
-# Simulation
 sim_build/
 *.vcd
 *.fst
@@ -26,13 +24,11 @@ sim_build/
 results.xml
 dump.v
 
-# SymbiYosys output
 formal/book/
 formal/book_bmc/
 formal/book_prove/
 formal/book_cover/
 
-# Xilinx ISE
 *.bit
 *.bgn
 *.bld
@@ -56,7 +52,6 @@ xst/
 iseconfig/
 xlnx_auto_*/
 
-# Vivado
 *.jou
 *.log
 .Xil/
@@ -65,14 +60,10 @@ xlnx_auto_*/
 *.runs/
 *.sim/
 
-# Captured data (large; regenerate with the stimulus generator)
 *.pcap
 *.mold
 bench/results/
 
-# spec/generated/ is deliberately COMMITTED. It is the shared contract
-# between the RTL, the golden model, and the host tooling, and CI verifies
-# it is current with `python spec/gen.py --check`.
 tb/uvm/build/
 
 # SD card files for the ZedBoard run

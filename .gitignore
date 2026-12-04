@@ -1,4 +1,5 @@
 .vscode/
+*.logfile
 .nvim/
 # Python
 __pycache__/

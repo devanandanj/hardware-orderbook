@@ -113,6 +113,8 @@ open_run impl_1
 report_timing_summary -file $out/timing.rpt
 report_utilization -file $out/util.rpt
 report_clock_interaction -file $out/clocks.rpt
+report_methodology -file $out/methodology.rpt
+report_cdc -details -file $out/cdc.rpt
 set wns [get_property SLACK [get_timing_paths -max_paths 1 -setup]]
 set whs [get_property SLACK [get_timing_paths -max_paths 1 -hold]]
 puts "WNS $wns ns, WHS $whs ns"

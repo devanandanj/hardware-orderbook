@@ -31,13 +31,13 @@ Egress crosses to the 125 MHz transmit clock through `async_fifo`.
 ## ZedBoard
 
 The ZedBoard's Ethernet PHY is wired to the ARM side of the Zynq, so the
-fabric cannot reach a cable. The core stays the same and an SD card file
-stands in for the cable:
+fabric cannot reach a cable. The core stays the same and a file stands in for
+the cable:
 
 ```
-SD frames.bin -> ARM (main.c) -> AXI DMA MM2S -> clock converter -> 32 to 8 bit
+frames.bin (JTAG or SD) -> ARM (main.c) -> AXI DMA MM2S -> clock converter -> 32 to 8 bit
   -> axis_to_gmii -> orderbook_top -> gmii_to_axis
-  -> 8 to 32 bit -> clock converter -> AXI DMA S2MM -> ARM -> SD out.bin
+  -> 8 to 32 bit -> clock converter -> AXI DMA S2MM -> ARM -> out.bin (JTAG or SD)
 ```
 
 - `host/mold_to_frames.py` turns a `.mold` file into whole Ethernet frames,
@@ -62,8 +62,11 @@ SD frames.bin -> ARM (main.c) -> AXI DMA MM2S -> clock converter -> 32 to 8 bit
   reset, flush, status and gap, which `vivado/zed.xdc` names one by one.
 - `sw/zed/main.c` is bare metal. It drives the DMA and GPIO registers
   directly, sends one MM2S transfer per frame, waits for the input buffer to
-  play out, raises `flush`, and saves the capture. `host/recv.py --file`
-  checks the frames (length, FCS, IP checksum, addresses) and diffs the
+  play out, raises `flush`, and saves the capture. `sw/zed/run.tcl` loads
+  the frames into DDR over JTAG and writes their size to a mailbox word; the
+  program then skips the SD card and leaves the capture in DDR for `run.tcl`
+  to read back. Without the mailbox it reads and writes the SD card.
+  `host/recv.py --file` checks the frames (length, FCS, IP checksum, addresses) and diffs the
   snapshots against golden.
 - Latency is not measured from outside on this board. Every snapshot
   carries `t_arrive` and `t_commit`, and `recv.py` reports their difference.
@@ -77,7 +80,8 @@ SD frames.bin -> ARM (main.c) -> AXI DMA MM2S -> clock converter -> 32 to 8 bit
   not included.
 - Book update: 10 to 19 cycles (A/F 10, E/C/X/D 15, U 19). Arrival to
   commit: at most 20 cycles (160 ns). Both are measured in simulation
-  (`tb/book`, UVM, the SPY day).
+  (`tb/book`, UVM, the SPY day), and the ZedBoard gives the same spread on
+  the SPY day, cycle for cycle (10: 94,047, 11: 123,360, 16: 42,456, 20: 444).
 - Messages are issued cut-through, before the frame's FCS is known. A frame
   that fails its FCS has already been applied: it still advances the Mold
   sequence, so a resend is not applied twice, and it sets the sticky
@@ -119,7 +123,7 @@ SD frames.bin -> ARM (main.c) -> AXI DMA MM2S -> clock converter -> 32 to 8 bit
 | `tb/egress` | Snapshot bytes against golden's encoder, across unrelated clock ratios and a full FIFO |
 | `tb/top` | Whole design, GMII frames in to GMII frames out, against golden; also replays a `.mold` file |
 | `tb/axis_to_gmii`, `tb/gmii_to_axis` | The ZedBoard stream adapters: framing, gap, backpressure, overflow, flush |
-| `tb/zed` | `zed_core` from an SD card file to the captured output file, checked by `recv.py --file`; CI also runs it with a bad FCS |
+| `tb/zed` | `zed_core` from a feed file to the captured output file, checked by `recv.py --file`; CI also runs it with a bad FCS |
 | `tb/uvm` | `rtl/book.sv` on Vivado xsim with golden via DPI-C (below) |
 | `formal/` | SymbiYosys proofs of the book FSM's control properties at a small geometry; see `formal/README.md` |
 | `synth check` | The sv2v output rerun through the block and top benches |
@@ -145,7 +149,7 @@ The UVM bench (`tb/uvm/`, Vivado 2026.1, local only):
 
 ## Limits
 
-- Never run on the board yet.
+- The XUPV5 build has not run on a board yet.
 - One symbol per build; best bid and offer only.
 - The XUPV5 build answers no ARP and sends to a fixed host MAC.
 - The ZedBoard build uses no cable, so it cannot measure latency from

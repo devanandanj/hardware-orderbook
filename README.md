@@ -9,12 +9,12 @@ Two targets:
 - **XUPV5** (Virtex-5 XC5VLX110T), built with ISE 14.7. Frames come in and go
   out over the board's Ethernet port.
 - **ZedBoard** (Zynq XC7Z020), built with Vivado and Vitis 2026.1. The ARM core
-  reads the frames from the SD card and feeds them to the core by DMA, then
-  writes the snapshots back to the card.
+  takes the frames from DDR (loaded over JTAG) or the SD card and feeds them
+  to the core by DMA, then hands the snapshots back the same way.
 
-**Status:** every block passes in simulation,
-both builds meet timing at 125 MHz. Neither
-has run on a board yet.
+**Status:** every block passes in simulation and both builds meet timing at
+125 MHz. The ZedBoard runs a real trading day on hardware with every snapshot
+matching the golden model. The XUPV5 has not run on a board yet.
 
 ![ZedBoard block diagram](docs/orderbook-zed.png)
 
@@ -24,8 +24,9 @@ to the board's Ethernet PHY.
 | Result | Value |
 |---|---|
 | Book update | 10 to 19 cycles at 125 MHz (80 to 152 ns) |
-| Last message byte to book commit | at most 20 cycles (160 ns), measured in simulation |
-| Real-day replay | SPY, 2019-07-30 NASDAQ BX, 260,752 messages, every snapshot matches golden |
+| Last message byte to book commit | at most 20 cycles (160 ns), the same in simulation and on the ZedBoard |
+| Real-day replay | SPY, 2019-07-30 NASDAQ BX, 260,752 messages, all 260,307 snapshots match golden in simulation and on the ZedBoard |
+| Fault injection, ZedBoard | two frames with a bad FCS flag the book as tainted from snap_seq 4525, as in simulation |
 | Timing, XUPV5 | worst paths 7.458 ns (rx) and 7.311 ns (tx) against an 8 ns clock |
 | Timing, ZedBoard | worst setup slack 0.222 ns, hold slack 0.014 ns |
 | Size, XUPV5 | 5,261 LUTs (7.6%), 5,321 registers, 65 of 148 block RAMs, 4 DSPs |
@@ -46,7 +47,7 @@ synth/     sv2v conversion, ISE build, pin constraints (xupv5.ucf)
 vivado/    ZedBoard block design and bitstream (build.tcl)
 sw/zed/    bare-metal ARM program for the ZedBoard, Vitis build, JTAG run
 host/      send.py replays a feed to the board, recv.py checks what comes back,
-           mold_to_frames.py makes the ZedBoard's SD card file
+           mold_to_frames.py makes the ZedBoard's feed file
 golden/    C++ golden model (submodule)
 ethernet/  GMII MAC, IPv4 and UDP front end (submodule)
 ```

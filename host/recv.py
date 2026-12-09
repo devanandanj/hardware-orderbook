@@ -179,6 +179,14 @@ def listen(where: tuple[str, int], idle: float) -> list[bytes]:
     return pkts
 
 
+def show(pkts: list[bytes], which: slice) -> None:
+    print(f"{'snap':>7} {'bid shares':>10} {'bid $':>9} {'ask $':>9} {'ask shares':>10} {'status':>6} {'latency':>8}")
+    for pkt in pkts[which]:
+        f = unpack(pkt)
+        print(f"{f['snap_seq']:>7} {f['bid_shares']:>10} {f['bid_price'] / 1e4:>9.2f} {f['ask_price'] / 1e4:>9.2f}"
+              f" {f['ask_shares']:>10} {f['status']:>6} {(f['t_commit'] - f['t_arrive']) * CLOCK_NS:>5} ns")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--file", type=Path, help="read a ZedBoard capture (out.bin) instead of listening")
@@ -186,6 +194,8 @@ def main() -> int:
     ap.add_argument("--golden", type=Path, help="golden snapshot.bin for the same .mold and base price")
     ap.add_argument("--idle", type=float, default=2.0, help="stop after this many quiet seconds")
     ap.add_argument("--out", type=Path, help="save the packets, concatenated like snapshot.bin")
+    ap.add_argument("--show", type=lambda t: slice(*(int(x) if x else None for x in t.split(":"))),
+                    help="print snapshots START:END as a table, e.g. 1000:1020")
     args = ap.parse_args()
 
     errors = 0
@@ -196,6 +206,8 @@ def main() -> int:
 
     if args.out:
         args.out.write_bytes(b"".join(pkts))
+    if args.show:
+        show(pkts, args.show)
     golden = args.golden.read_bytes() if args.golden else None
     errors += check(pkts, golden)
     print("PASS" if not errors else f"FAIL: {errors} errors")

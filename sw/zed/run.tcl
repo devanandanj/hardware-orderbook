@@ -36,6 +36,12 @@ while 1 {
 if {$magic == 0x4641494C} { error "the program failed, see the console" }
 
 set n [mrd -value [expr {$mbox + 8}]]
+set st [mrd -value [expr {$mbox + 12}]]
+set flags {}
+foreach k {0 1 2 3 4} name {mold_gap_seen book_tainted cmd_overrun snap_overflow tx_overflow} {
+  lappend flags "$name=[expr {($st >> $k) & 1}]"
+}
+puts "status: [join $flags]"
 puts "reading $n bytes back over JTAG"
 mrd -bin -file $out 0x14000000 [expr {($n + 3) / 4}]
 set f [open $out r+]

@@ -1,6 +1,8 @@
 SHELL := bash
 VITIS ?= $(HOME)/2026.1/Vitis
 XSA ?= ../../vivado/build/7397-3000000/zed.xsa
+FRAMES ?= $(abspath ../../sd/frames.bin)
+OUT ?= $(abspath ../../sd/out.bin)
 ENV := source $(VITIS)/settings64.sh &&
 
 HW := build/zed_pfm/export/zed_pfm/hw/sdt
@@ -19,7 +21,7 @@ build/BOOT.BIN: $(ELF)
 	$(ENV) bootgen -arch zynq -image build/boot.bif -o $@ -w on
 
 run: $(ELF)
-	$(ENV) xsdb run.tcl $(HW) $(ELF)
+	$(ENV) xsdb run.tcl $(HW) $(ELF) "$(FRAMES)" $(OUT)
 
 clean:
 	rm -rf build

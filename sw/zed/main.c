@@ -1,6 +1,6 @@
 /*
  *
- *   ZedBoard run: frames.bin from SD through the order book, captured to out.bin
+ *   ZedBoard run: frames.bin from SD or JTAG through the order book, captured to out.bin
  *   github/devanandanj
  *
  *
@@ -26,8 +26,15 @@
 #define OUT_MAX ((1u << 26) - 1)
 #define MAX_FRAME 1518u
 
-static u8 in[IN_MAX] __attribute__((aligned(64)));
-static u8 out[OUT_MAX + 1] __attribute__((aligned(64)));
+// fixed DDR addresses, shared with run.tcl
+static u8 *const in = (u8 *)0x10000000;
+static u8 *const out = (u8 *)0x14000000;
+static volatile u32 *const mbox = (volatile u32 *)0x0FFFF000;
+#define MBOX_JTAG 0x4A544147u
+#define MBOX_DONE 0x444F4E45u
+#define MBOX_FAIL 0x4641494Cu
+enum { M_MAGIC, M_IN_SIZE, M_OUT_SIZE, M_STATUS };
+
 static FATFS fs;
 
 static const char *const status_names[] = {"mold_gap_seen", "book_tainted", "cmd_overrun", "snap_overflow",
@@ -99,15 +106,28 @@ static int save(const char *name, u32 size) {
 	return 0;
 }
 
-int main(void) {
+static void post(u32 magic) {
+	mbox[M_MAGIC] = magic;
+	Xil_DCacheFlushRange((UINTPTR)mbox, 16);
+}
+
+static int run(int jtag) {
 	u32 size;
-	xil_printf("\r\nhardware-orderbook on ZedBoard\r\n");
-	if (f_mount(&fs, "0:/", 1) != FR_OK) {
-		xil_printf("FAIL: no FAT SD card\r\n");
-		return 1;
+	if (jtag) {
+		size = mbox[M_IN_SIZE];
+		if (size > IN_MAX) {
+			xil_printf("FAIL: JTAG loaded %u bytes, max %u\r\n", size, IN_MAX);
+			return 1;
+		}
+		xil_printf("frames.bin over JTAG: %u bytes\r\n", size);
+	} else {
+		if (f_mount(&fs, "0:/", 1) != FR_OK) {
+			xil_printf("FAIL: no FAT SD card\r\n");
+			return 1;
+		}
+		if (load("frames.bin", &size)) return 1;
+		xil_printf("frames.bin: %u bytes\r\n", size);
 	}
-	if (load("frames.bin", &size)) return 1;
-	xil_printf("frames.bin: %u bytes\r\n", size);
 
 	XAxiDma_WriteReg(DMA_BASE, XAXIDMA_CR_OFFSET, XAXIDMA_CR_RESET_MASK);
 	while (XAxiDma_ReadReg(DMA_BASE, XAXIDMA_CR_OFFSET) & XAXIDMA_CR_RESET_MASK);
@@ -117,7 +137,7 @@ int main(void) {
 	usleep(1000);  // the order table clears its 16k slots after reset
 
 	Xil_DCacheFlushRange((UINTPTR)in, size);
-	Xil_DCacheInvalidateRange((UINTPTR)out, sizeof out);
+	Xil_DCacheInvalidateRange((UINTPTR)out, OUT_MAX + 1);
 
 	XAxiDma_WriteReg(DMA_BASE + XAXIDMA_RX_OFFSET, XAXIDMA_CR_OFFSET, XAXIDMA_CR_RUNSTOP_MASK);
 	XAxiDma_WriteReg(DMA_BASE + XAXIDMA_RX_OFFSET, XAXIDMA_DESTADDR_OFFSET, (u32)(UINTPTR)out);
@@ -159,7 +179,22 @@ int main(void) {
 	xil_printf("\r\n");
 	if (got == OUT_MAX) xil_printf("WARNING: capture filled the whole buffer, out.bin is cut short\r\n");
 
+	if (jtag) {
+		mbox[M_OUT_SIZE] = got;
+		mbox[M_STATUS] = status;
+		xil_printf("capture left in DDR for run.tcl\r\nDONE\r\n");
+		return 0;
+	}
 	if (save("out.bin", got)) return 1;
 	xil_printf("wrote out.bin; check it with recv.py --file out.bin --golden <snapshot.bin>\r\nDONE\r\n");
 	return 0;
+}
+
+int main(void) {
+	xil_printf("\r\nhardware-orderbook on ZedBoard\r\n");
+	int jtag = mbox[M_MAGIC] == MBOX_JTAG;
+	if (jtag) post(0);
+	int r = run(jtag);
+	if (jtag) post(r ? MBOX_FAIL : MBOX_DONE);
+	return r;
 }

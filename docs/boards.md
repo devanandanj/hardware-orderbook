@@ -65,21 +65,18 @@ it sends to `192.168.10.1`, port 26401.
 
 ## ZedBoard
 
-There is no cable: `frames.bin` on the SD card stands in for the feed (see
-[design.md](design.md#zedboard)).
+There is no cable: a `frames.bin` file stands in for the feed (see
+[design.md](design.md#zedboard)). By default `make -C sw/zed run` loads it into
+DDR over JTAG and reads the capture back the same way, so no SD card is needed.
 
-1. **SD card:** format a microSD card as FAT32 and copy `frames.bin` to its
-   root:
+1. **Make the feed file** (git-ignored `sd/`):
 
    ```bash
-   python3 host/mold_to_frames.py golden/sample/SPY.mold frames.bin
+   python3 host/mold_to_frames.py golden/sample/SPY.mold sd/frames.bin
    ```
 
-2. **Jumpers:** MIO2 to MIO6 all on GND for JTAG boot. To boot from the SD
-   card instead, put MIO4 and MIO5 on 3V3 and copy
-   `sw/zed/build/BOOT.BIN` to the card.
-3. **Cables:** power, USB to PROG (J17) for JTAG, USB to UART (J14). Insert the
-   SD card before power-on.
+2. **Jumpers:** MIO2 to MIO6 all on GND (JTAG boot).
+3. **Cables:** power, USB to PROG (J17) for JTAG, USB to UART (J14).
 4. **Console:** `picocom -b 115200 /dev/ttyACM0`
 5. **Run:**
 
@@ -87,27 +84,35 @@ There is no cable: `frames.bin` on the SD card stands in for the feed (see
    make -C sw/zed run
    ```
 
-   This programs the FPGA, starts the ARM and runs the program. It prints the
-   number of frames sent, the bytes captured and the five status flags, then
-   `DONE`. Every flag should be 0.
-6. **Check:** move the card to the PC, copy `OUT.BIN` off it, then:
+   This programs the FPGA, loads `sd/frames.bin` and the program, runs it, and
+   saves the capture as `sd/out.bin`. Loading and reading back take a few
+   seconds each. The console prints the frames sent, the bytes captured and
+   the five status flags, then `DONE`. Every flag should be 0. Other files:
+   `FRAMES=$PWD/<file> OUT=$PWD/<file>`.
+6. **Check:**
 
    ```bash
-   python3 host/recv.py --file out.bin --golden golden/sample/SPY.snapshot.bin
+   python3 host/recv.py --file sd/out.bin --golden golden/sample/SPY.snapshot.bin
    ```
 
    It prints `PASS` and the latency spread from `t_arrive` and `t_commit`.
-7. **Fault injection (optional):** make a `frames.bin` with two corrupted FCS
-   fields and run it the same way:
+7. **Fault injection (optional):** a feed with two corrupted FCS fields:
 
    ```bash
-   python3 host/mold_to_frames.py golden/sample/SPY.mold frames.bin --bad-fcs 100 --bad-fcs 2000
+   python3 host/mold_to_frames.py golden/sample/SPY.mold sd/bad.bin --bad-fcs 100 --bad-fcs 2000
+   make -C sw/zed run FRAMES=$PWD/sd/bad.bin OUT=$PWD/sd/out_bad.bin
+   python3 host/recv.py --file sd/out_bad.bin --golden golden/sample/SPY.snapshot.bin
    ```
 
    The console should show `book_tainted=1`, and `recv.py` should report
    `book tainted from snap_seq 4525` with every later snapshot differing from
    golden only in its status byte. That is the expected result, so `recv.py`
    says `FAIL`.
+
+**From the SD card instead** (no JTAG at run time): copy `frames.bin` and
+`sw/zed/build/BOOT.BIN` to a FAT32 card, put MIO4 and MIO5 on 3V3 (rest on
+GND), insert the card and power on. The program writes `OUT.BIN` to the card.
+`make -C sw/zed run FRAMES=` also runs from the card over JTAG.
 
 The program sends each frame with a gap of 8,000 cycles (64 us) after it, so
 the output never overflows.
@@ -123,6 +128,8 @@ the output never overflows.
 | The console says | Do this |
 |---|---|
 | nothing | try `/dev/ttyACM1`; check the boot jumpers |
-| `FAIL: no FAT SD card` | reformat as FAT32; insert the card before power-on |
-| `FAIL: cannot open frames.bin` | put `frames.bin` in the card's root folder |
+| `FAIL: no FAT SD card` | SD mode only: reformat as FAT32; insert the card before power-on |
+| `FAIL: cannot open frames.bin` | SD mode only: put `frames.bin` in the card's root folder |
+| `make run`: `no result after 120 s` | the program hung; read the console for the last line it printed |
+| `make run`: `the program failed` | the console shows the `FAIL:` line |
 | `... timed out` or `DMA error` | note the status value it prints and the frame number |

@@ -51,7 +51,8 @@ interface book_if (input logic clk);
       cmd_valid && !cmd_ready |=> cmd_valid && $stable({cmd_type, cmd_side, cmd_orn, cmd_new_orn, cmd_shares, cmd_price}));
   a_ready: assert property (@(posedge clk) disable iff (rst) busy && !done |-> !cmd_ready);
   a_done: assert property (@(posedge clk) disable iff (rst) done |-> busy);
-  a_finish: assert property (@(posedge clk) disable iff (rst) accept |-> ##[1:42] done);
+  // 25 = the bound the formal proof gives (rtl/book.sv, FORMAL block: f_cycles <= 25 at done).
+  a_finish: assert property (@(posedge clk) disable iff (rst) accept |-> ##[1:25] done);
   a_status: assert property (@(posedge clk) disable iff (rst)
       done |-> $onehot0({order_dropped, price_rejected, unknown_order_ref}));
   a_empty: assert property (@(posedge clk) disable iff (rst)

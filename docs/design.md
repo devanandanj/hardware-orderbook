@@ -144,8 +144,8 @@ The UVM bench (`tb/uvm/`, Vivado 2026.1, local only):
 - **Coverage:** message type x outcome, CAM use, partial vs. full remove, BBO
   change. A test fails if CAM writes, drops, rejects or unknown references
   never happened.
-- **SVA** in `book_if`: handshake, completion within 42 cycles, one status
-  bit, empty sides read zero.
+- **SVA** in `book_if`: handshake, completion within 25 cycles (the formal
+  bound), one status bit, empty sides read zero.
 
 ## Limits
 
